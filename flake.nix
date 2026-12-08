@@ -20,7 +20,7 @@
 
                 muslPkgs = pkgs.pkgsCross.musl64;
 
-                config = builtins.fromTOML (builtins.readFile ./sophon-cli/Cargo.toml);
+                config = fromTOML (builtins.readFile ./sophon-cli/Cargo.toml);
             in {
                 devShells.default = pkgs.mkShell {
                     nativeBuildInputs = with pkgs; [

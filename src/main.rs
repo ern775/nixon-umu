@@ -1,4 +1,7 @@
+mod config;
+mod prefix;
 mod runner;
+mod shortcut;
 
 use std::process::ExitCode;
 
