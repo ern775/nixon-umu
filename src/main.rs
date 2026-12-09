@@ -3,40 +3,103 @@ mod prefix;
 mod runner;
 mod shortcut;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::Parser;
-use runner::Runner;
+use anyhow::Result;
+use clap::{Parser, Subcommand};
 
-#[derive(Debug, Parser)]
+use config::Config;
+use shortcut::Shortcut;
+
+#[derive(Parser)]
 #[command(version, about)]
-struct Cli {
-    /// Prefix to use.
-    #[arg(short, long)]
-    prefix: String,
+enum Cli {
+    /// Run a shortcut
+    Run {
+        name: String,
+        #[arg(short = 'n', long)]
+        dry_run: bool,
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// List available shortcuts
+    List,
+    /// Add a shortcut
+    Add {
+        name: String,
+        #[arg(short, long)]
+        exe: PathBuf,
+        #[arg(short, long, default_value = "umu-default")]
+        prefix: String,
+        #[arg(short, long, default_value = "umu-default")]
+        game_id: String,
+        #[arg(long, default_value = "GE-Proton")]
+        proton: String,
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// Remove a shortcut
+    Remove { name: String },
+    /// Prefix operations
+    #[command(subcommand)]
+    Prefix(PrefixCmd),
+}
 
-    /// Shortcut to run.
-    #[arg(short, long)]
-    shortcut: String,
+#[derive(Subcommand)]
+enum PrefixCmd {
+    /// Create a prefix
+    Create { name: String },
+    /// List prefixes
+    List,
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    if let Err(e) = run(Cli::parse()) {
+        eprintln!("error: {e:#}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
 
-    let runner = Runner {
-        prefix: cli.prefix,
-        shortcut: cli.shortcut,
-    };
+fn run(cli: Cli) -> Result<()> {
+    let mut config = Config::load()?;
 
-    match runner.run() {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => {
-            eprintln!("umu-run exited with {status}");
-            ExitCode::FAILURE
+    match cli {
+        Cli::Run {
+            name,
+            dry_run,
+            args,
+        } => shortcut::run(&config, &name, &args, dry_run),
+        Cli::List => {
+            shortcut::list(&config);
+            Ok(())
         }
-        Err(e) => {
-            eprintln!("error: {e}");
-            ExitCode::FAILURE
+        Cli::Add {
+            name,
+            exe,
+            prefix,
+            game_id,
+            proton,
+            args,
+        } => shortcut::add(
+            &mut config,
+            Shortcut {
+                name,
+                exe,
+                prefix,
+                game_id,
+                proton,
+                args,
+            },
+        ),
+        Cli::Remove { name } => shortcut::remove(&mut config, &name),
+        Cli::Prefix(PrefixCmd::Create { name }) => prefix::create(&name),
+        Cli::Prefix(PrefixCmd::List) => {
+            for name in prefix::list()? {
+                println!("{name}");
+            }
+            Ok(())
         }
     }
 }

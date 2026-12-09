@@ -1,10 +1,43 @@
-use anyhow::{Context, Result};
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-/// Ensure a Wine prefix directory exists. Actual `wineboot` init happens
-/// lazily on first launch through the chosen runner.
-pub fn ensure_prefix_dir(prefix: &Path) -> Result<()> {
-    std::fs::create_dir_all(prefix)
-        .with_context(|| format!("failed to create prefix dir {}", prefix.display()))?;
+use anyhow::{Context, Result, bail};
+
+use crate::config::paths;
+
+pub fn prefix_path(name: &str) -> Result<PathBuf> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+        bail!("invalid prefix name {name:?}");
+    }
+    Ok(paths::prefixes_dir()?.join(name))
+}
+
+pub fn ensure_dir(path: &Path) -> Result<()> {
+    fs::create_dir_all(path).with_context(|| format!("couldn't create {}", path.display()))
+}
+
+pub fn create(name: &str) -> Result<()> {
+    let path = prefix_path(name)?;
+    if path.exists() {
+        bail!("prefix {name:?} already exists");
+    }
+    ensure_dir(&path)?;
+    println!("created {}", path.display());
     Ok(())
+}
+
+pub fn list() -> Result<Vec<String>> {
+    let dir = paths::prefixes_dir()?;
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
 }

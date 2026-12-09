@@ -20,7 +20,7 @@
 
                 muslPkgs = pkgs.pkgsCross.musl64;
 
-                config = fromTOML (builtins.readFile ./sophon-cli/Cargo.toml);
+                config = fromTOML (builtins.readFile ./Cargo.toml);
             in {
                 devShells.default = pkgs.mkShell {
                     nativeBuildInputs = with pkgs; [
@@ -31,6 +31,7 @@
                         muslPkgs.buildPackages.gcc
                         lld
                         cargo-pgo
+                        umu-launcher
                     ];
                 };
 
@@ -45,10 +46,6 @@
                     ];
 
                     doCheck = false;
-
-                    postInstall = ''
-                        mv $out/bin/sophon-cli $out/bin/sophon-tools
-                    '';
                 };
             });
 }

@@ -1,0 +1,63 @@
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::config::Config;
+use crate::{prefix, runner};
+
+#[derive(Serialize, Deserialize)]
+pub struct Shortcut {
+    pub name: String,
+    pub exe: PathBuf,
+    pub prefix: String,
+    pub game_id: String,
+    pub proton: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+fn find<'a>(config: &'a Config, name: &str) -> Option<&'a Shortcut> {
+    config
+        .shortcuts
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(name))
+}
+
+pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) -> Result<()> {
+    let Some(shortcut) = find(config, name) else {
+        bail!("unknown shortcut {name:?}");
+    };
+    runner::run(shortcut, extra_args, dry_run)
+}
+
+pub fn list(config: &Config) {
+    for s in &config.shortcuts {
+        println!("{}\t{}\t{}", s.name, s.prefix, s.exe.display());
+    }
+}
+
+pub fn add(config: &mut Config, mut shortcut: Shortcut) -> Result<()> {
+    if find(config, &shortcut.name).is_some() {
+        bail!("shortcut {:?} already exists", shortcut.name);
+    }
+    prefix::prefix_path(&shortcut.prefix)?;
+    shortcut.exe = shortcut
+        .exe
+        .canonicalize()
+        .with_context(|| format!("couldn't find {}", shortcut.exe.display()))?;
+    config.shortcuts.push(shortcut);
+    config.save()
+}
+
+pub fn remove(config: &mut Config, name: &str) -> Result<()> {
+    let Some(i) = config
+        .shortcuts
+        .iter()
+        .position(|s| s.name.eq_ignore_ascii_case(name))
+    else {
+        bail!("unknown shortcut {name:?}");
+    };
+    config.shortcuts.remove(i);
+    config.save()
+}
