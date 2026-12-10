@@ -33,6 +33,9 @@
                         cargo-pgo
                         umu-launcher
                     ];
+                    shellHook = ''
+                      export PATH="./target/debug:$PATH"
+                    '';
                 };
 
                 packages.default = muslPkgs.rustPlatform.buildRustPackage {

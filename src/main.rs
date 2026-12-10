@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand};
+use clap_complete::{ArgValueCandidates, CompleteEnv};
 
 use config::Config;
 use shortcut::Shortcut;
@@ -17,6 +18,7 @@ use shortcut::Shortcut;
 enum Cli {
     /// Run a shortcut
     Run {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
         name: String,
         #[arg(short = 'n', long)]
         dry_run: bool,
@@ -40,7 +42,10 @@ enum Cli {
         args: Vec<String>,
     },
     /// Remove a shortcut
-    Remove { name: String },
+    Remove {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+    },
     /// Prefix operations
     #[command(subcommand)]
     Prefix(PrefixCmd),
@@ -55,11 +60,39 @@ enum PrefixCmd {
 }
 
 fn main() -> ExitCode {
+    CompleteEnv::with_factory(completion_command).complete();
     if let Err(e) = run(Cli::parse()) {
         eprintln!("error: {e:#}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+fn completion_command() -> Command {
+    let cmd = Cli::command();
+    let wants_flag = std::env::args_os()
+        .last()
+        .is_some_and(|a| a.as_encoded_bytes().starts_with(b"-"));
+    if wants_flag { cmd } else { without_flags(&cmd) }
+}
+
+fn without_flags(cmd: &Command) -> Command {
+    let is_switch = |a: &&clap::Arg| {
+        matches!(
+            a.get_action(),
+            ArgAction::SetTrue | ArgAction::Help | ArgAction::Version
+        )
+    };
+    let mut out = Command::new(cmd.get_name().to_owned())
+        .disable_help_flag(true)
+        .disable_version_flag(true)
+        .disable_help_subcommand(true)
+        .args(cmd.get_arguments().filter(|a| !is_switch(a)).cloned())
+        .subcommands(cmd.get_subcommands().map(without_flags));
+    if let Some(about) = cmd.get_about() {
+        out = out.about(about.clone());
+    }
+    out
 }
 
 fn run(cli: Cli) -> Result<()> {

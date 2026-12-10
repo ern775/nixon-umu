@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use clap_complete::CompletionCandidate;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
@@ -22,6 +23,29 @@ fn find<'a>(config: &'a Config, name: &str) -> Option<&'a Shortcut> {
         .shortcuts
         .iter()
         .find(|s| s.name.eq_ignore_ascii_case(name))
+}
+
+pub fn names() -> Vec<CompletionCandidate> {
+    let Ok(config) = Config::load() else {
+        return Vec::new();
+    };
+    let bash = std::env::var_os("_CLAP_COMPLETE_COMP_TYPE").is_some();
+    config
+        .shortcuts
+        .into_iter()
+        .map(|s| CompletionCandidate::new(if bash { bash_escape(&s.name) } else { s.name }))
+        .collect()
+}
+
+fn bash_escape(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if !(c.is_alphanumeric() || "-_./".contains(c)) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) -> Result<()> {
