@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::Config;
 use crate::env::{self, EnvMap, EnvVar, Origin};
 use crate::options::{self, OptionMap, Selection};
-use crate::setting::Setting;
+use crate::setting::{self, Setting};
 use crate::{prefix, proton, runner};
 
 #[derive(Serialize, Deserialize)]
@@ -222,7 +222,7 @@ pub fn drop_options(config: &mut Config, name: &str, names: Vec<String>) -> Resu
 
 pub fn option_names() -> Vec<CompletionCandidate> {
     let config = Config::load().unwrap_or_default();
-    let shortcut = options::typed_name().and_then(|name| find(&config, &name));
+    let shortcut = setting::typed_name("drop").and_then(|name| find(&config, &name));
     options::deselectable(shortcut.map(|s| &s.options))
 }
 

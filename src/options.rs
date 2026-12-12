@@ -179,12 +179,6 @@ pub fn selectable(current: &OsStr) -> Vec<CompletionCandidate> {
         .collect()
 }
 
-pub fn typed_name() -> Option<String> {
-    let mut args = std::env::args();
-    args.find(|arg| arg == "drop")?;
-    args.next()
-}
-
 pub fn deselectable(current: Option<&OptionMap>) -> Vec<CompletionCandidate> {
     match current {
         Some(options) => options.keys().map(CompletionCandidate::new).collect(),

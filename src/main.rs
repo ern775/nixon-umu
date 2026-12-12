@@ -81,7 +81,7 @@ enum ShortcutCmd {
         #[arg(add = ArgValueCandidates::new(shortcut::names))]
         name: String,
         /// args or env.KEY
-        #[arg(required = true, value_name = "KEY", add = ArgValueCandidates::new(setting::shortcut_unset_keys))]
+        #[arg(required = true, value_name = "KEY", add = ArgValueCompleter::new(setting::shortcut_unset_keys))]
         keys: Vec<String>,
     },
     /// Turn options on or set their values
@@ -140,7 +140,7 @@ enum PrefixCmd {
         #[arg(add = ArgValueCandidates::new(prefix::names))]
         name: String,
         /// proton or env.KEY
-        #[arg(required = true, value_name = "KEY", add = ArgValueCandidates::new(setting::prefix_unset_keys))]
+        #[arg(required = true, value_name = "KEY", add = ArgValueCompleter::new(setting::prefix_unset_keys))]
         keys: Vec<String>,
     },
     /// Turn options on or set their values

@@ -8,7 +8,7 @@ use crate::config::{Config, paths};
 use crate::env::{self, EnvVar, PrefixConfig};
 use crate::options::{self, Selection};
 use crate::proton;
-use crate::setting::Setting;
+use crate::setting::{self, Setting};
 
 pub fn prefix_path(name: &str) -> Result<PathBuf> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
@@ -113,7 +113,7 @@ pub fn drop_options(config: &mut Config, name: &str, names: Vec<String>) -> Resu
 
 pub fn option_names() -> Vec<CompletionCandidate> {
     let config = Config::load().unwrap_or_default();
-    let prefix = options::typed_name().and_then(|name| config.prefixes.get(&name));
+    let prefix = setting::typed_name("drop").and_then(|name| config.prefixes.get(&name));
     options::deselectable(prefix.map(|p| &p.options))
 }
 
