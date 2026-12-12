@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use crate::env::{self, EnvMap};
-use crate::proton::Proton;
 
 use anyhow::{Context, Result, bail};
 use clap_complete::CompletionCandidate;
@@ -16,7 +15,6 @@ pub struct Shortcut {
     pub exe: PathBuf,
     pub prefix: String,
     pub game_id: String,
-    pub proton: Proton,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
@@ -57,8 +55,14 @@ pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) ->
     let Some(shortcut) = find(config, name) else {
         bail!("unknown shortcut {name:?}");
     };
+    let proton = config
+        .prefixes
+        .get(&shortcut.prefix)
+        .and_then(|p| p.proton.as_deref())
+        .unwrap_or("GE-Proton");
     runner::run(
         shortcut,
+        proton,
         &env::resolve(config, shortcut),
         extra_args,
         dry_run,

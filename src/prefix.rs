@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use clap_complete::CompletionCandidate;
 
 use crate::config::{Config, paths};
+use crate::proton;
 
 pub fn prefix_path(name: &str) -> Result<PathBuf> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
@@ -25,6 +26,15 @@ pub fn create(name: &str) -> Result<()> {
     ensure_dir(&path)?;
     println!("created {}", path.display());
     Ok(())
+}
+
+pub fn set_proton(config: &mut Config, name: &str, proton: &str) -> Result<()> {
+    prefix_path(name)?;
+    if !proton::list()?.iter().any(|p| p == proton) {
+        bail!("unknown proton {proton:?}");
+    }
+    config.prefixes.entry(name.to_owned()).or_default().proton = Some(proton.to_owned());
+    config.save()
 }
 
 pub fn list() -> Result<Vec<String>> {

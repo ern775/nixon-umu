@@ -13,6 +13,14 @@ pub type EnvMap = BTreeMap<String, String>;
 pub struct PrefixConfig {
     #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
     pub env: EnvMap,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proton: Option<String>,
+}
+
+impl PrefixConfig {
+    pub fn is_empty(&self) -> bool {
+        self.env.is_empty() && self.proton.is_none()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +137,7 @@ pub fn remove(config: &mut Config, target: Target<'_>, keys: &[String]) -> Resul
         .filter(|k| env.remove(k.as_str()).is_none())
         .cloned()
         .collect();
-    config.prefixes.retain(|_, p| !p.env.is_empty());
+    config.prefixes.retain(|_, p| !p.is_empty());
     config.save()?;
     Ok(missing)
 }
@@ -200,7 +208,6 @@ mod tests {
             exe: "/g.exe".into(),
             prefix: prefix.into(),
             game_id: "umu-0".into(),
-            proton: "GE-Proton".into(),
             args: vec![],
             env: env
                 .iter()
@@ -236,6 +243,7 @@ mod tests {
                     .iter()
                     .map(|(k, v)| (k.to_string(), v.to_string()))
                     .collect(),
+                ..Default::default()
             },
         );
         let s = shortcut("p", &[("B", "shortcut"), ("C", "shortcut")]);
@@ -252,6 +260,7 @@ mod tests {
             "other".into(),
             PrefixConfig {
                 env: [("A".to_string(), "x".to_string())].into_iter().collect(),
+                ..Default::default()
             },
         );
         assert!(resolve(&config, &shortcut("p", &[])).is_empty());

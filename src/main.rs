@@ -40,8 +40,6 @@ enum Cli {
         prefix: String,
         #[arg(short, long, default_value = "umu-default")]
         game_id: String,
-        #[arg(long, default_value = "GE-Proton")]
-        proton: String,
         /// Environment variable for this shortcut
         #[arg(long = "env", value_name = "KEY=VALUE")]
         env: Vec<EnvVar>,
@@ -76,12 +74,22 @@ enum PrefixCmd {
     /// Create a prefix
     Create {
         name: String,
+        /// Proton to use for this prefix
+        #[arg(long, add = ArgValueCandidates::new(proton::names))]
+        proton: Option<String>,
         /// Environment variable for this prefix
         #[arg(long = "env", value_name = "KEY=VALUE")]
         env: Vec<EnvVar>,
     },
     /// List prefixes
     List,
+    /// Set the proton for a prefix
+    Proton {
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        name: String,
+        #[arg(add = ArgValueCandidates::new(proton::names))]
+        proton: String,
+    },
     /// Environment variables for a prefix
     #[command(subcommand)]
     Env(PrefixEnvCmd),
@@ -193,7 +201,6 @@ fn run(cli: Cli) -> Result<()> {
             exe,
             prefix,
             game_id,
-            proton,
             env,
             args,
         } => shortcut::add(
@@ -203,7 +210,6 @@ fn run(cli: Cli) -> Result<()> {
                 exe,
                 prefix,
                 game_id,
-                proton,
                 args,
                 env: env.into_iter().map(|v| (v.key, v.value)).collect(),
             },
@@ -213,8 +219,11 @@ fn run(cli: Cli) -> Result<()> {
             let (name, op) = cmd.into_parts();
             run_env(&mut config, Target::Shortcut(&name), op)
         }
-        Cli::Prefix(PrefixCmd::Create { name, env }) => {
+        Cli::Prefix(PrefixCmd::Create { name, proton, env }) => {
             prefix::create(&name)?;
+            if let Some(proton) = proton {
+                prefix::set_proton(&mut config, &name, &proton)?;
+            }
             if !env.is_empty() {
                 env::apply(&mut config, Target::Prefix(&name), env)?;
             }
@@ -225,6 +234,9 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{name}");
             }
             Ok(())
+        }
+        Cli::Prefix(PrefixCmd::Proton { name, proton }) => {
+            prefix::set_proton(&mut config, &name, &proton)
         }
         Cli::Prefix(PrefixCmd::Env(cmd)) => {
             let (name, op) = cmd.into_parts();

@@ -6,7 +6,13 @@ use crate::env::EnvMap;
 use crate::prefix;
 use crate::shortcut::Shortcut;
 
-pub fn run(shortcut: &Shortcut, env: &EnvMap, extra_args: &[String], dry_run: bool) -> Result<()> {
+pub fn run(
+    shortcut: &Shortcut,
+    proton: &str,
+    env: &EnvMap,
+    extra_args: &[String],
+    dry_run: bool,
+) -> Result<()> {
     let prefix = prefix::prefix_path(&shortcut.prefix)?;
 
     let mut cmd = Command::new("umu-run");
@@ -15,7 +21,7 @@ pub fn run(shortcut: &Shortcut, env: &EnvMap, extra_args: &[String], dry_run: bo
         .args(extra_args)
         .env("WINEPREFIX", &prefix)
         .env("GAMEID", &shortcut.game_id)
-        .env("PROTONPATH", &shortcut.proton);
+        .env("PROTONPATH", proton);
     cmd.envs(env);
     if let Some(dir) = shortcut.exe.parent() {
         cmd.current_dir(dir);
