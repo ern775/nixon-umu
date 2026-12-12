@@ -11,7 +11,6 @@ mod umu;
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Result, bail};
@@ -61,10 +60,8 @@ enum ShortcutCmd {
     /// Add a shortcut
     Add {
         name: String,
-        /// Executable path
-        exe: PathBuf,
-        /// exe, prefix, game-id, args or env.KEY
-        #[arg(value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::shortcut_settings))]
+        /// exe (required), prefix, game-id, args or env.KEY
+        #[arg(required = true, value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::shortcut_settings))]
         settings: Vec<Setting>,
         #[arg(last = true)]
         args: Vec<String>,
@@ -284,12 +281,11 @@ fn run(command: Option<Cmd>) -> Result<()> {
         Some(Cmd::Shortcut(cmd)) => match cmd {
             ShortcutCmd::Add {
                 name,
-                exe,
                 settings,
                 args,
             } => {
                 check_name(&name)?;
-                shortcut::add(&mut config, name, &exe, settings, args)
+                shortcut::add(&mut config, name, settings, args)
             }
             ShortcutCmd::Set { name, settings } => shortcut::set(&mut config, &name, settings),
             ShortcutCmd::Unset { name, keys } => shortcut::unset(&mut config, &name, keys),

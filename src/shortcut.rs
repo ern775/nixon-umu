@@ -46,6 +46,14 @@ fn get_mut<'a>(config: &'a mut Config, name: &str) -> Result<&'a mut Shortcut> {
 }
 
 fn canonical(exe: &Path) -> Result<PathBuf> {
+    // shells don't expand `~` after `exe=`
+    let exe = match exe.strip_prefix("~") {
+        Ok(rest) => directories::BaseDirs::new()
+            .context("couldn't find the home directory")?
+            .home_dir()
+            .join(rest),
+        Err(_) => exe.to_path_buf(),
+    };
     exe.canonicalize()
         .with_context(|| format!("couldn't find {}", exe.display()))
 }
@@ -164,16 +172,18 @@ fn assign(shortcut: &mut Shortcut, setting: Setting) -> Result<()> {
 pub fn add(
     config: &mut Config,
     name: String,
-    exe: &Path,
     settings: Vec<Setting>,
     args: Vec<String>,
 ) -> Result<()> {
     if find(config, &name).is_some() {
         bail!("shortcut {name:?} already exists");
     }
+    if !settings.iter().any(|s| s.key == "exe") {
+        bail!("missing exe=PATH");
+    }
     let mut shortcut = Shortcut {
         name,
-        exe: canonical(exe)?,
+        exe: PathBuf::new(),
         prefix: "umu-default".to_owned(),
         game_id: umu::DEFAULT.to_owned(),
         args,
