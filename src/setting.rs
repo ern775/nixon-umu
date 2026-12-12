@@ -3,7 +3,6 @@ use std::str::FromStr;
 
 use anyhow::{Error, Result, bail};
 use clap_complete::CompletionCandidate;
-use clap_complete::engine::{PathCompleter, ValueCompleter};
 
 use crate::config::Config;
 use crate::env::EnvMap;
@@ -80,13 +79,6 @@ fn typed_prefix_env<'a>(config: &'a Config, verb: &str) -> Option<&'a EnvMap> {
 }
 
 pub fn shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
-    if let Some(path) = current.to_str().and_then(|c| c.strip_prefix("exe=")) {
-        return PathCompleter::file()
-            .complete(OsStr::new(path))
-            .into_iter()
-            .map(|c| c.add_prefix("exe="))
-            .collect();
-    }
     let config = Config::load().unwrap_or_default();
     let env = typed_shortcut(&config, "set").map(|s| &s.env);
     complete(

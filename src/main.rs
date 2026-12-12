@@ -1,3 +1,4 @@
+mod completion;
 mod config;
 mod edit;
 mod env;
@@ -15,7 +16,10 @@ use std::process::ExitCode;
 
 use anyhow::{Result, bail};
 use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand};
+use clap_complete::env::{Bash, Elvish, Fish, Powershell, Shells};
 use clap_complete::{ArgValueCandidates, ArgValueCompleter, CompleteEnv};
+
+use completion::NixonZsh;
 
 use config::Config;
 use options::Selection;
@@ -203,7 +207,9 @@ enum OptionCmd {
 }
 
 fn main() -> ExitCode {
-    CompleteEnv::with_factory(completion_command).complete();
+    CompleteEnv::with_factory(completion_command)
+        .shells(Shells(&[&Bash, &Elvish, &Fish, &Powershell, &NixonZsh]))
+        .complete();
     if let Err(e) = run(Cli::parse_from(args()).command) {
         eprintln!("error: {e:#}");
         return ExitCode::FAILURE;
