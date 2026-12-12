@@ -1,9 +1,10 @@
 use std::fs;
 
 use anyhow::Result;
-use clap_complete::CompletionCandidate;
 
 use crate::config::paths;
+
+pub const DEFAULT: &str = "GE-Proton";
 
 pub fn list() -> Result<Vec<String>> {
     let dir = paths::protons_dir()?;
@@ -19,12 +20,4 @@ pub fn list() -> Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
-}
-
-pub fn names() -> Vec<CompletionCandidate> {
-    list()
-        .unwrap_or_default()
-        .into_iter()
-        .map(CompletionCandidate::new)
-        .collect()
 }

@@ -3,10 +3,11 @@ pub mod paths;
 use std::collections::BTreeMap;
 use std::fs;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::env::PrefixConfig;
+use crate::prefix;
 use crate::shortcut::Shortcut;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -25,6 +26,22 @@ impl Config {
         }
         let text = fs::read_to_string(&path)?;
         toml::from_str(&text).with_context(|| format!("couldn't parse {}", path.display()))
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        for (i, s) in self.shortcuts.iter().enumerate() {
+            if self.shortcuts[..i]
+                .iter()
+                .any(|o| o.name.eq_ignore_ascii_case(&s.name))
+            {
+                bail!("duplicate shortcut {:?}", s.name);
+            }
+            prefix::prefix_path(&s.prefix)?;
+        }
+        for name in self.prefixes.keys() {
+            prefix::prefix_path(name)?;
+        }
+        Ok(())
     }
 
     pub fn save(&self) -> Result<()> {

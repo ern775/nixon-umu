@@ -1,13 +1,14 @@
 use std::path::{Path, PathBuf};
 
-use crate::env::{self, EnvMap};
-
 use anyhow::{Context, Result, bail};
 use clap_complete::CompletionCandidate;
+use inquire::{InquireError, Select};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
-use crate::{prefix, runner};
+use crate::env::{self, EnvMap, EnvVar, Origin};
+use crate::setting::Setting;
+use crate::{prefix, proton, runner};
 
 #[derive(Serialize, Deserialize)]
 pub struct Shortcut {
@@ -28,7 +29,11 @@ fn find<'a>(config: &'a Config, name: &str) -> Option<&'a Shortcut> {
         .find(|s| s.name.eq_ignore_ascii_case(name))
 }
 
-fn find_mut<'a>(config: &'a mut Config, name: &str) -> Result<&'a mut Shortcut> {
+fn get<'a>(config: &'a Config, name: &str) -> Result<&'a Shortcut> {
+    find(config, name).with_context(|| format!("unknown shortcut {name:?}"))
+}
+
+fn get_mut<'a>(config: &'a mut Config, name: &str) -> Result<&'a mut Shortcut> {
     config
         .shortcuts
         .iter_mut()
@@ -65,14 +70,8 @@ fn bash_escape(name: &str) -> String {
 }
 
 pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) -> Result<()> {
-    let Some(shortcut) = find(config, name) else {
-        bail!("unknown shortcut {name:?}");
-    };
-    let proton = config
-        .prefixes
-        .get(&shortcut.prefix)
-        .and_then(|p| p.proton.as_deref())
-        .unwrap_or("GE-Proton");
+    let shortcut = get(config, name)?;
+    let proton = prefix::proton(config, &shortcut.prefix).unwrap_or(proton::DEFAULT);
     runner::run(
         shortcut,
         proton,
@@ -82,19 +81,132 @@ pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) ->
     )
 }
 
+pub fn pick(config: &Config) -> Result<()> {
+    if config.shortcuts.is_empty() {
+        println!("no shortcuts yet, add one with `nixon shortcut add`");
+        return Ok(());
+    }
+    let items = config
+        .shortcuts
+        .iter()
+        .map(|s| format!("{}  ({})", s.name, s.prefix))
+        .collect();
+    let choice = match Select::new("run", items).raw_prompt() {
+        Ok(choice) => choice,
+        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => {
+            return Ok(());
+        }
+        Err(e) => return Err(e.into()),
+    };
+    run(config, &config.shortcuts[choice.index].name, &[], false)
+}
+
 pub fn list(config: &Config) {
     for s in &config.shortcuts {
         println!("{}\t{}\t{}", s.name, s.prefix, s.exe.display());
     }
 }
 
-pub fn add(config: &mut Config, mut shortcut: Shortcut) -> Result<()> {
-    if find(config, &shortcut.name).is_some() {
-        bail!("shortcut {:?} already exists", shortcut.name);
+pub fn show(config: &Config, name: &str) -> Result<()> {
+    let shortcut = get(config, name)?;
+    println!("exe={}", shortcut.exe.display());
+    println!("prefix={}", shortcut.prefix);
+    println!("game-id={}", shortcut.game_id);
+    if !shortcut.args.is_empty() {
+        let args = shlex::try_join(shortcut.args.iter().map(String::as_str))?;
+        println!("args={args}");
     }
-    prefix::prefix_path(&shortcut.prefix)?;
-    shortcut.exe = canonical(&shortcut.exe)?;
+    match prefix::proton(config, &shortcut.prefix) {
+        Some(proton) => println!("proton={proton}\t(prefix {})", shortcut.prefix),
+        None => println!("proton={}\t(default)", proton::DEFAULT),
+    }
+    for (k, (v, origin)) in env::resolve_with_origin(config, shortcut) {
+        let origin = match origin {
+            Origin::Prefix => format!("prefix {}", shortcut.prefix),
+            Origin::Shortcut => "shortcut".to_owned(),
+        };
+        println!("env.{k}={v}\t({origin})");
+    }
+    Ok(())
+}
+
+fn assign(shortcut: &mut Shortcut, setting: Setting) -> Result<()> {
+    let Setting { key, value } = setting;
+    match key.as_str() {
+        "exe" => shortcut.exe = canonical(Path::new(&value))?,
+        "prefix" => {
+            prefix::prefix_path(&value)?;
+            shortcut.prefix = value;
+        }
+        "game-id" => shortcut.game_id = value,
+        "args" => shortcut.args = shlex::split(&value).context("unbalanced quotes in args")?,
+        _ => match key.strip_prefix("env.") {
+            Some(var) => {
+                let var = EnvVar::new(var, value)?;
+                shortcut.env.insert(var.key, var.value);
+            }
+            None => bail!("unknown key {key:?} (exe, prefix, game-id, args, env.KEY)"),
+        },
+    }
+    Ok(())
+}
+
+pub fn add(
+    config: &mut Config,
+    name: String,
+    exe: &Path,
+    settings: Vec<Setting>,
+    args: Vec<String>,
+) -> Result<()> {
+    if find(config, &name).is_some() {
+        bail!("shortcut {name:?} already exists");
+    }
+    let mut shortcut = Shortcut {
+        name,
+        exe: canonical(exe)?,
+        prefix: "umu-default".to_owned(),
+        game_id: "umu-default".to_owned(),
+        args,
+        env: EnvMap::new(),
+    };
+    for setting in settings {
+        assign(&mut shortcut, setting)?;
+    }
     config.shortcuts.push(shortcut);
+    config.save()
+}
+
+pub fn set(config: &mut Config, name: &str, settings: Vec<Setting>) -> Result<()> {
+    let shortcut = get_mut(config, name)?;
+    for setting in settings {
+        assign(shortcut, setting)?;
+    }
+    config.save()
+}
+
+pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
+    let shortcut = get_mut(config, name)?;
+    for key in keys {
+        match key.as_str() {
+            "args" => shortcut.args.clear(),
+            _ => match key.strip_prefix("env.") {
+                Some(var) => env::unset(&mut shortcut.env, var),
+                None => bail!("can't unset {key:?} (args, env.KEY)"),
+            },
+        }
+    }
+    config.save()
+}
+
+pub fn rename(config: &mut Config, name: &str, new_name: &str) -> Result<()> {
+    let taken = config
+        .shortcuts
+        .iter()
+        .any(|s| s.name.eq_ignore_ascii_case(new_name) && !s.name.eq_ignore_ascii_case(name));
+    if taken {
+        bail!("shortcut {new_name:?} already exists");
+    }
+    get_mut(config, name)?.name = new_name.to_owned();
     config.save()
 }
 
@@ -107,39 +219,5 @@ pub fn remove(config: &mut Config, name: &str) -> Result<()> {
         bail!("unknown shortcut {name:?}");
     };
     config.shortcuts.remove(i);
-    config.save()
-}
-
-pub fn rename(config: &mut Config, name: &str, new_name: &str) -> Result<()> {
-    let taken = config
-        .shortcuts
-        .iter()
-        .any(|s| s.name.eq_ignore_ascii_case(new_name) && !s.name.eq_ignore_ascii_case(name));
-    if taken {
-        bail!("shortcut {new_name:?} already exists");
-    }
-    find_mut(config, name)?.name = new_name.to_owned();
-    config.save()
-}
-
-pub fn set_exe(config: &mut Config, name: &str, exe: &Path) -> Result<()> {
-    let exe = canonical(exe)?;
-    find_mut(config, name)?.exe = exe;
-    config.save()
-}
-
-pub fn set_prefix(config: &mut Config, name: &str, prefix: &str) -> Result<()> {
-    prefix::prefix_path(prefix)?;
-    find_mut(config, name)?.prefix = prefix.to_owned();
-    config.save()
-}
-
-pub fn set_game_id(config: &mut Config, name: &str, game_id: &str) -> Result<()> {
-    find_mut(config, name)?.game_id = game_id.to_owned();
-    config.save()
-}
-
-pub fn set_args(config: &mut Config, name: &str, args: Vec<String>) -> Result<()> {
-    find_mut(config, name)?.args = args;
     config.save()
 }

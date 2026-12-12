@@ -71,75 +71,10 @@ pub fn validate_key(key: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum Target<'a> {
-    Shortcut(&'a str),
-    Prefix(&'a str),
-}
-
-fn env_mut<'c>(config: &'c mut Config, target: Target<'_>) -> Result<&'c mut EnvMap> {
-    match target {
-        Target::Shortcut(name) => {
-            let Some(s) = config
-                .shortcuts
-                .iter_mut()
-                .find(|s| s.name.eq_ignore_ascii_case(name))
-            else {
-                bail!("unknown shortcut {name:?}");
-            };
-            Ok(&mut s.env)
-        }
-        Target::Prefix(name) => {
-            crate::prefix::prefix_path(name)?;
-            Ok(&mut config.prefixes.entry(name.to_owned()).or_default().env)
-        }
+pub fn unset(env: &mut EnvMap, var: &str) {
+    if env.remove(var).is_none() {
+        eprintln!("note: {var} was not set");
     }
-}
-
-fn env_ref<'c>(config: &'c Config, target: Target<'_>) -> Result<Option<&'c EnvMap>> {
-    match target {
-        Target::Shortcut(name) => match config
-            .shortcuts
-            .iter()
-            .find(|s| s.name.eq_ignore_ascii_case(name))
-        {
-            Some(s) => Ok(Some(&s.env)),
-            None => bail!("unknown shortcut {name:?}"),
-        },
-        Target::Prefix(name) => {
-            crate::prefix::prefix_path(name)?;
-            Ok(config.prefixes.get(name).map(|p| &p.env))
-        }
-    }
-}
-
-pub fn apply(
-    config: &mut Config,
-    target: Target<'_>,
-    vars: impl IntoIterator<Item = EnvVar>,
-) -> Result<Vec<(String, String)>> {
-    let env = env_mut(config, target)?;
-    let mut replaced = Vec::new();
-    for var in vars {
-        match env.insert(var.key.clone(), var.value.clone()) {
-            Some(old) if old != var.value => replaced.push((var.key, old)),
-            _ => {}
-        }
-    }
-    config.save()?;
-    Ok(replaced)
-}
-
-pub fn remove(config: &mut Config, target: Target<'_>, keys: &[String]) -> Result<Vec<String>> {
-    let env = env_mut(config, target)?;
-    let missing = keys
-        .iter()
-        .filter(|k| env.remove(k.as_str()).is_none())
-        .cloned()
-        .collect();
-    config.prefixes.retain(|_, p| !p.is_empty());
-    config.save()?;
-    Ok(missing)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,32 +104,6 @@ pub fn resolve_with_origin(
         out.insert(k.clone(), (v.clone(), Origin::Shortcut));
     }
     out
-}
-
-pub fn list(config: &Config, target: Target<'_>) -> Result<()> {
-    match target {
-        Target::Prefix(_) => {
-            for (k, v) in env_ref(config, target)?.into_iter().flatten() {
-                println!("{k}={v}");
-            }
-        }
-        Target::Shortcut(name) => {
-            env_ref(config, target)?;
-            let shortcut = config
-                .shortcuts
-                .iter()
-                .find(|s| s.name.eq_ignore_ascii_case(name))
-                .expect("checked above");
-            for (k, (v, origin)) in resolve_with_origin(config, shortcut) {
-                let origin = match origin {
-                    Origin::Prefix => format!("prefix {}", shortcut.prefix),
-                    Origin::Shortcut => "shortcut".to_owned(),
-                };
-                println!("{k}={v}\t({origin})");
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

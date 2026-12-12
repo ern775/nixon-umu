@@ -1,24 +1,33 @@
 mod config;
+mod edit;
 mod env;
 mod prefix;
 mod proton;
 mod runner;
+mod setting;
 mod shortcut;
 
+use std::ffi::OsString;
+use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand};
-use clap_complete::{ArgValueCandidates, CompleteEnv};
+use clap_complete::{ArgValueCandidates, ArgValueCompleter, CompleteEnv};
 
 use config::Config;
-use env::{EnvVar, Target};
-use shortcut::Shortcut;
+use setting::Setting;
 
 #[derive(Parser)]
 #[command(version, about)]
-enum Cli {
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Cmd>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
     /// Run a shortcut
     Run {
         #[arg(add = ArgValueCandidates::new(shortcut::names))]
@@ -28,103 +37,100 @@ enum Cli {
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// List available shortcuts
-    List,
-    /// Add a shortcut
-    Add {
-        name: String,
-        /// Executable path
-        #[arg(short, long)]
-        exe: PathBuf,
-        #[arg(short, long, default_value = "umu-default")]
-        prefix: String,
-        #[arg(short, long, default_value = "umu-default")]
-        game_id: String,
-        /// Environment variable for this shortcut
-        #[arg(long = "env", value_name = "KEY=VALUE")]
-        env: Vec<EnvVar>,
-        #[arg(last = true)]
-        args: Vec<String>,
-    },
-    /// Remove a shortcut
-    Remove {
-        #[arg(add = ArgValueCandidates::new(shortcut::names))]
-        name: String,
-    },
-    /// Shortcut operations
+    /// Edit the config file in $EDITOR
+    Edit,
+    /// Manage shortcuts
     #[command(subcommand)]
     Shortcut(ShortcutCmd),
-    /// Prefix operations
+    /// Manage prefixes
     #[command(subcommand)]
     Prefix(PrefixCmd),
-    /// Proton operations
+    /// Manage protons
     #[command(subcommand)]
     Proton(ProtonCmd),
 }
 
 #[derive(Subcommand)]
 enum ShortcutCmd {
+    /// Add a shortcut
+    Add {
+        name: String,
+        /// Executable path
+        exe: PathBuf,
+        /// exe, prefix, game-id, args or env.KEY
+        #[arg(value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::shortcut_settings))]
+        settings: Vec<Setting>,
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// Change shortcut settings
+    Set {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        /// exe, prefix, game-id, args or env.KEY
+        #[arg(required = true, value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::shortcut_settings))]
+        settings: Vec<Setting>,
+    },
+    /// Clear shortcut settings
+    Unset {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        /// args or env.KEY
+        #[arg(required = true, value_name = "KEY", add = ArgValueCandidates::new(setting::shortcut_unset_keys))]
+        keys: Vec<String>,
+    },
+    /// Show a shortcut
+    Show {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+    },
     /// Rename a shortcut
     Rename {
         #[arg(add = ArgValueCandidates::new(shortcut::names))]
         name: String,
         new_name: String,
     },
-    /// Change the executable of a shortcut
-    Exe {
+    /// Remove a shortcut
+    Remove {
         #[arg(add = ArgValueCandidates::new(shortcut::names))]
         name: String,
-        exe: PathBuf,
     },
-    /// Change the prefix of a shortcut
-    Prefix {
-        #[arg(add = ArgValueCandidates::new(shortcut::names))]
-        name: String,
-        #[arg(add = ArgValueCandidates::new(prefix::names))]
-        prefix: String,
-    },
-    /// Change the game id of a shortcut
-    GameId {
-        #[arg(add = ArgValueCandidates::new(shortcut::names))]
-        name: String,
-        game_id: String,
-    },
-    /// Replace the arguments of a shortcut, none to clear
-    Args {
-        #[arg(add = ArgValueCandidates::new(shortcut::names))]
-        name: String,
-        #[arg(last = true)]
-        args: Vec<String>,
-    },
-    /// Environment variables of shortcut
-    #[command(subcommand)]
-    Env(ShortcutEnvCmd),
+    /// List shortcuts
+    List,
 }
 
 #[derive(Subcommand)]
 enum PrefixCmd {
     /// Create a prefix
-    Create {
+    Add {
         name: String,
-        /// Proton to use for this prefix
-        #[arg(long, add = ArgValueCandidates::new(proton::names))]
-        proton: Option<String>,
-        /// Environment variable for this prefix
-        #[arg(long = "env", value_name = "KEY=VALUE")]
-        env: Vec<EnvVar>,
+        /// proton or env.KEY
+        #[arg(value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::prefix_settings))]
+        settings: Vec<Setting>,
+    },
+    /// Change prefix settings
+    Set {
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        name: String,
+        /// proton or env.KEY
+        #[arg(required = true, value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::prefix_settings))]
+        settings: Vec<Setting>,
+    },
+    /// Clear prefix settings
+    Unset {
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        name: String,
+        /// proton or env.KEY
+        #[arg(required = true, value_name = "KEY", add = ArgValueCandidates::new(setting::prefix_unset_keys))]
+        keys: Vec<String>,
+    },
+    /// Show a prefix
+    Show {
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        name: String,
     },
     /// List prefixes
     List,
-    /// Set the proton for a prefix
-    Proton {
-        #[arg(add = ArgValueCandidates::new(prefix::names))]
-        name: String,
-        #[arg(add = ArgValueCandidates::new(proton::names))]
-        proton: String,
-    },
-    /// Environment variables for a prefix
-    #[command(subcommand)]
-    Env(PrefixEnvCmd),
 }
 
 #[derive(Subcommand)]
@@ -133,59 +139,36 @@ enum ProtonCmd {
     List,
 }
 
-enum EnvOp {
-    Set(Vec<EnvVar>),
-    Unset(Vec<String>),
-    List,
-}
-
-macro_rules! env_cmd {
-    ($enum:ident, $candidates:path) => {
-        #[derive(Subcommand)]
-        enum $enum {
-            /// Set variables
-            Set {
-                #[arg(required = true, value_name = "KEY=VALUE")]
-                vars: Vec<EnvVar>,
-                #[arg(add = ArgValueCandidates::new($candidates))]
-                name: String,
-            },
-            /// Remove variables
-            Unset {
-                #[arg(required = true, value_name = "KEY")]
-                keys: Vec<String>,
-                #[arg(add = ArgValueCandidates::new($candidates))]
-                name: String,
-            },
-            /// List variables
-            List {
-                #[arg(add = ArgValueCandidates::new($candidates))]
-                name: String,
-            },
-        }
-
-        impl $enum {
-            fn into_parts(self) -> (String, EnvOp) {
-                match self {
-                    Self::Set { vars, name } => (name, EnvOp::Set(vars)),
-                    Self::Unset { keys, name } => (name, EnvOp::Unset(keys)),
-                    Self::List { name } => (name, EnvOp::List),
-                }
-            }
-        }
-    };
-}
-
-env_cmd!(ShortcutEnvCmd, shortcut::names);
-env_cmd!(PrefixEnvCmd, prefix::names);
-
 fn main() -> ExitCode {
     CompleteEnv::with_factory(completion_command).complete();
-    if let Err(e) = run(Cli::parse()) {
+    if let Err(e) = run(Cli::parse_from(args()).command) {
         eprintln!("error: {e:#}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+fn is_command(name: &str) -> bool {
+    name == "help" || Cli::command().find_subcommand(name).is_some()
+}
+
+fn args() -> Vec<OsString> {
+    let mut args: Vec<OsString> = std::env::args_os().collect();
+    let implicit_run = args
+        .get(1)
+        .and_then(|a| a.to_str())
+        .is_some_and(|a| !a.starts_with('-') && !is_command(a));
+    if implicit_run {
+        args.insert(1, "run".into());
+    }
+    args
+}
+
+fn check_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.starts_with('-') || is_command(name) {
+        bail!("{name:?} can't be used as a shortcut name");
+    }
+    Ok(())
 }
 
 fn completion_command() -> Command {
@@ -215,102 +198,63 @@ fn without_flags(cmd: &Command) -> Command {
     out
 }
 
-fn run(cli: Cli) -> Result<()> {
+fn run(command: Option<Cmd>) -> Result<()> {
     let mut config = Config::load()?;
 
-    match cli {
-        Cli::Run {
+    match command {
+        None => {
+            if io::stdin().is_terminal() && io::stdout().is_terminal() {
+                shortcut::pick(&config)
+            } else {
+                Ok(Cli::command().print_help()?)
+            }
+        }
+        Some(Cmd::Run {
             name,
             dry_run,
             args,
-        } => shortcut::run(&config, &name, &args, dry_run),
-        Cli::List => {
-            shortcut::list(&config);
-            Ok(())
-        }
-        Cli::Add {
-            name,
-            exe,
-            prefix,
-            game_id,
-            env,
-            args,
-        } => shortcut::add(
-            &mut config,
-            Shortcut {
+        }) => shortcut::run(&config, &name, &args, dry_run),
+        Some(Cmd::Edit) => edit::run(),
+        Some(Cmd::Shortcut(cmd)) => match cmd {
+            ShortcutCmd::Add {
                 name,
                 exe,
-                prefix,
-                game_id,
+                settings,
                 args,
-                env: env.into_iter().map(|v| (v.key, v.value)).collect(),
-            },
-        ),
-        Cli::Remove { name } => shortcut::remove(&mut config, &name),
-        Cli::Shortcut(ShortcutCmd::Rename { name, new_name }) => {
-            shortcut::rename(&mut config, &name, &new_name)
-        }
-        Cli::Shortcut(ShortcutCmd::Exe { name, exe }) => {
-            shortcut::set_exe(&mut config, &name, &exe)
-        }
-        Cli::Shortcut(ShortcutCmd::Prefix { name, prefix }) => {
-            shortcut::set_prefix(&mut config, &name, &prefix)
-        }
-        Cli::Shortcut(ShortcutCmd::GameId { name, game_id }) => {
-            shortcut::set_game_id(&mut config, &name, &game_id)
-        }
-        Cli::Shortcut(ShortcutCmd::Args { name, args }) => {
-            shortcut::set_args(&mut config, &name, args)
-        }
-        Cli::Shortcut(ShortcutCmd::Env(cmd)) => {
-            let (name, op) = cmd.into_parts();
-            run_env(&mut config, Target::Shortcut(&name), op)
-        }
-        Cli::Prefix(PrefixCmd::Create { name, proton, env }) => {
-            prefix::create(&name)?;
-            if let Some(proton) = proton {
-                prefix::set_proton(&mut config, &name, &proton)?;
+            } => {
+                check_name(&name)?;
+                shortcut::add(&mut config, name, &exe, settings, args)
             }
-            if !env.is_empty() {
-                env::apply(&mut config, Target::Prefix(&name), env)?;
+            ShortcutCmd::Set { name, settings } => shortcut::set(&mut config, &name, settings),
+            ShortcutCmd::Unset { name, keys } => shortcut::unset(&mut config, &name, keys),
+            ShortcutCmd::Show { name } => shortcut::show(&config, &name),
+            ShortcutCmd::Rename { name, new_name } => {
+                check_name(&new_name)?;
+                shortcut::rename(&mut config, &name, &new_name)
             }
-            Ok(())
-        }
-        Cli::Prefix(PrefixCmd::List) => {
-            for name in prefix::list()? {
-                println!("{name}");
+            ShortcutCmd::Remove { name } => shortcut::remove(&mut config, &name),
+            ShortcutCmd::List => {
+                shortcut::list(&config);
+                Ok(())
             }
-            Ok(())
-        }
-        Cli::Prefix(PrefixCmd::Proton { name, proton }) => {
-            prefix::set_proton(&mut config, &name, &proton)
-        }
-        Cli::Prefix(PrefixCmd::Env(cmd)) => {
-            let (name, op) = cmd.into_parts();
-            run_env(&mut config, Target::Prefix(&name), op)
-        }
-        Cli::Proton(ProtonCmd::List) => {
+        },
+        Some(Cmd::Prefix(cmd)) => match cmd {
+            PrefixCmd::Add { name, settings } => prefix::add(&mut config, &name, settings),
+            PrefixCmd::Set { name, settings } => prefix::set(&mut config, &name, settings),
+            PrefixCmd::Unset { name, keys } => prefix::unset(&mut config, &name, keys),
+            PrefixCmd::Show { name } => prefix::show(&config, &name),
+            PrefixCmd::List => {
+                for name in prefix::list()? {
+                    println!("{name}");
+                }
+                Ok(())
+            }
+        },
+        Some(Cmd::Proton(ProtonCmd::List)) => {
             for name in proton::list()? {
                 println!("{name}");
             }
             Ok(())
         }
     }
-}
-
-fn run_env(config: &mut Config, target: Target<'_>, op: EnvOp) -> Result<()> {
-    match op {
-        EnvOp::Set(vars) => {
-            for (key, old) in env::apply(config, target, vars)? {
-                eprintln!("note: replaced {key} (was {old:?})");
-            }
-        }
-        EnvOp::Unset(keys) => {
-            for key in env::remove(config, target, &keys)? {
-                eprintln!("note: {key} was not set");
-            }
-        }
-        EnvOp::List => env::list(config, target)?,
-    }
-    Ok(())
 }
