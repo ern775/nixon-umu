@@ -7,6 +7,7 @@ mod proton;
 mod runner;
 mod setting;
 mod shortcut;
+mod umu;
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
@@ -114,8 +115,34 @@ enum ShortcutCmd {
         #[arg(add = ArgValueCandidates::new(shortcut::names))]
         name: String,
     },
+    /// Manage a shortcut's game-id
+    #[command(subcommand)]
+    GameId(GameIdCmd),
     /// List shortcuts
     List,
+}
+
+#[derive(Subcommand)]
+enum GameIdCmd {
+    /// Search the umu database for a game-id, if none is set
+    Add {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        /// Search text (defaults to the shortcut name)
+        query: Option<String>,
+    },
+    /// Search the umu database and replace the game-id
+    Update {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        /// Search text (defaults to the shortcut name)
+        query: Option<String>,
+    },
+    /// Reset the game-id to the default
+    Delete {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -274,6 +301,13 @@ fn run(command: Option<Cmd>) -> Result<()> {
                 shortcut::rename(&mut config, &name, &new_name)
             }
             ShortcutCmd::Remove { name } => shortcut::remove(&mut config, &name),
+            ShortcutCmd::GameId(cmd) => match cmd {
+                GameIdCmd::Add { name, query } => shortcut::game_id_add(&mut config, &name, query),
+                GameIdCmd::Update { name, query } => {
+                    shortcut::game_id_update(&mut config, &name, query)
+                }
+                GameIdCmd::Delete { name } => shortcut::game_id_delete(&mut config, &name),
+            },
             ShortcutCmd::List => {
                 shortcut::list(&config);
                 Ok(())

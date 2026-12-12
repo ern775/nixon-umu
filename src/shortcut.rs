@@ -1,3 +1,4 @@
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -9,7 +10,7 @@ use crate::config::Config;
 use crate::env::{self, EnvMap, EnvVar, Origin};
 use crate::options::{self, OptionMap, Selection};
 use crate::setting::{self, Setting};
-use crate::{prefix, proton, runner};
+use crate::{prefix, proton, runner, umu};
 
 #[derive(Serialize, Deserialize)]
 pub struct Shortcut {
@@ -174,13 +175,19 @@ pub fn add(
         name,
         exe: canonical(exe)?,
         prefix: "umu-default".to_owned(),
-        game_id: "umu-default".to_owned(),
+        game_id: umu::DEFAULT.to_owned(),
         args,
         options: OptionMap::new(),
         env: EnvMap::new(),
     };
+    let has_game_id = settings.iter().any(|s| s.key == "game-id");
     for setting in settings {
         assign(&mut shortcut, setting)?;
+    }
+    if !has_game_id && io::stdin().is_terminal() && io::stdout().is_terminal() {
+        if let Err(e) = fetch_game_id(&mut shortcut, None) {
+            eprintln!("warning: {e:#}, using {}", umu::DEFAULT);
+        }
     }
     config.shortcuts.push(shortcut);
     config.save()
@@ -247,5 +254,32 @@ pub fn remove(config: &mut Config, name: &str) -> Result<()> {
         bail!("unknown shortcut {name:?}");
     };
     config.shortcuts.remove(i);
+    config.save()
+}
+
+fn fetch_game_id(shortcut: &mut Shortcut, query: Option<String>) -> Result<()> {
+    let query = query.unwrap_or_else(|| shortcut.name.clone());
+    if let Some(id) = umu::pick(&query)? {
+        shortcut.game_id = id;
+    }
+    Ok(())
+}
+
+pub fn game_id_add(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
+    let shortcut = get_mut(config, name)?;
+    if shortcut.game_id != umu::DEFAULT {
+        bail!("{name:?} already has game-id {}, use update", shortcut.game_id);
+    }
+    fetch_game_id(shortcut, query)?;
+    config.save()
+}
+
+pub fn game_id_update(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
+    fetch_game_id(get_mut(config, name)?, query)?;
+    config.save()
+}
+
+pub fn game_id_delete(config: &mut Config, name: &str) -> Result<()> {
+    get_mut(config, name)?.game_id = umu::DEFAULT.to_owned();
     config.save()
 }
