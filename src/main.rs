@@ -64,6 +64,38 @@ enum Cli {
 
 #[derive(Subcommand)]
 enum ShortcutCmd {
+    /// Rename a shortcut
+    Rename {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        new_name: String,
+    },
+    /// Change the executable of a shortcut
+    Exe {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        exe: PathBuf,
+    },
+    /// Change the prefix of a shortcut
+    Prefix {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        prefix: String,
+    },
+    /// Change the game id of a shortcut
+    GameId {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        game_id: String,
+    },
+    /// Replace the arguments of a shortcut, none to clear
+    Args {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
     /// Environment variables of shortcut
     #[command(subcommand)]
     Env(ShortcutEnvCmd),
@@ -215,6 +247,21 @@ fn run(cli: Cli) -> Result<()> {
             },
         ),
         Cli::Remove { name } => shortcut::remove(&mut config, &name),
+        Cli::Shortcut(ShortcutCmd::Rename { name, new_name }) => {
+            shortcut::rename(&mut config, &name, &new_name)
+        }
+        Cli::Shortcut(ShortcutCmd::Exe { name, exe }) => {
+            shortcut::set_exe(&mut config, &name, &exe)
+        }
+        Cli::Shortcut(ShortcutCmd::Prefix { name, prefix }) => {
+            shortcut::set_prefix(&mut config, &name, &prefix)
+        }
+        Cli::Shortcut(ShortcutCmd::GameId { name, game_id }) => {
+            shortcut::set_game_id(&mut config, &name, &game_id)
+        }
+        Cli::Shortcut(ShortcutCmd::Args { name, args }) => {
+            shortcut::set_args(&mut config, &name, args)
+        }
         Cli::Shortcut(ShortcutCmd::Env(cmd)) => {
             let (name, op) = cmd.into_parts();
             run_env(&mut config, Target::Shortcut(&name), op)

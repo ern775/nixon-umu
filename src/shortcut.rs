@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::env::{self, EnvMap};
 
@@ -26,6 +26,19 @@ fn find<'a>(config: &'a Config, name: &str) -> Option<&'a Shortcut> {
         .shortcuts
         .iter()
         .find(|s| s.name.eq_ignore_ascii_case(name))
+}
+
+fn find_mut<'a>(config: &'a mut Config, name: &str) -> Result<&'a mut Shortcut> {
+    config
+        .shortcuts
+        .iter_mut()
+        .find(|s| s.name.eq_ignore_ascii_case(name))
+        .with_context(|| format!("unknown shortcut {name:?}"))
+}
+
+fn canonical(exe: &Path) -> Result<PathBuf> {
+    exe.canonicalize()
+        .with_context(|| format!("couldn't find {}", exe.display()))
 }
 
 pub fn names() -> Vec<CompletionCandidate> {
@@ -80,10 +93,7 @@ pub fn add(config: &mut Config, mut shortcut: Shortcut) -> Result<()> {
         bail!("shortcut {:?} already exists", shortcut.name);
     }
     prefix::prefix_path(&shortcut.prefix)?;
-    shortcut.exe = shortcut
-        .exe
-        .canonicalize()
-        .with_context(|| format!("couldn't find {}", shortcut.exe.display()))?;
+    shortcut.exe = canonical(&shortcut.exe)?;
     config.shortcuts.push(shortcut);
     config.save()
 }
@@ -97,5 +107,39 @@ pub fn remove(config: &mut Config, name: &str) -> Result<()> {
         bail!("unknown shortcut {name:?}");
     };
     config.shortcuts.remove(i);
+    config.save()
+}
+
+pub fn rename(config: &mut Config, name: &str, new_name: &str) -> Result<()> {
+    let taken = config
+        .shortcuts
+        .iter()
+        .any(|s| s.name.eq_ignore_ascii_case(new_name) && !s.name.eq_ignore_ascii_case(name));
+    if taken {
+        bail!("shortcut {new_name:?} already exists");
+    }
+    find_mut(config, name)?.name = new_name.to_owned();
+    config.save()
+}
+
+pub fn set_exe(config: &mut Config, name: &str, exe: &Path) -> Result<()> {
+    let exe = canonical(exe)?;
+    find_mut(config, name)?.exe = exe;
+    config.save()
+}
+
+pub fn set_prefix(config: &mut Config, name: &str, prefix: &str) -> Result<()> {
+    prefix::prefix_path(prefix)?;
+    find_mut(config, name)?.prefix = prefix.to_owned();
+    config.save()
+}
+
+pub fn set_game_id(config: &mut Config, name: &str, game_id: &str) -> Result<()> {
+    find_mut(config, name)?.game_id = game_id.to_owned();
+    config.save()
+}
+
+pub fn set_args(config: &mut Config, name: &str, args: Vec<String>) -> Result<()> {
+    find_mut(config, name)?.args = args;
     config.save()
 }
