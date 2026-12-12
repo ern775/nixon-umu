@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::env::PrefixConfig;
+use crate::options;
 use crate::prefix;
 use crate::shortcut::Shortcut;
 
@@ -37,9 +38,11 @@ impl Config {
                 bail!("duplicate shortcut {:?}", s.name);
             }
             prefix::prefix_path(&s.prefix)?;
+            options::validate(&s.options)?;
         }
-        for name in self.prefixes.keys() {
+        for (name, p) in &self.prefixes {
             prefix::prefix_path(name)?;
+            options::validate(&p.options)?;
         }
         Ok(())
     }

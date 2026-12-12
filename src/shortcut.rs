@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 use crate::env::{self, EnvMap, EnvVar, Origin};
+use crate::options::{self, OptionMap, Selection};
 use crate::setting::Setting;
 use crate::{prefix, proton, runner};
 
@@ -18,6 +19,8 @@ pub struct Shortcut {
     pub game_id: String,
     #[serde(default)]
     pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "OptionMap::is_empty")]
+    pub options: OptionMap,
     #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
     pub env: EnvMap,
 }
@@ -120,14 +123,20 @@ pub fn show(config: &Config, name: &str) -> Result<()> {
         Some(proton) => println!("proton={proton}\t(prefix {})", shortcut.prefix),
         None => println!("proton={}\t(default)", proton::DEFAULT),
     }
+    for (name, (value, origin)) in env::resolve_options(config, shortcut) {
+        println!("{name}={value}\t({})", origin_label(origin, shortcut));
+    }
     for (k, (v, origin)) in env::resolve_with_origin(config, shortcut) {
-        let origin = match origin {
-            Origin::Prefix => format!("prefix {}", shortcut.prefix),
-            Origin::Shortcut => "shortcut".to_owned(),
-        };
-        println!("env.{k}={v}\t({origin})");
+        println!("env.{k}={v}\t({})", origin_label(origin, shortcut));
     }
     Ok(())
+}
+
+fn origin_label(origin: Origin, shortcut: &Shortcut) -> String {
+    match origin {
+        Origin::Prefix => format!("prefix {}", shortcut.prefix),
+        Origin::Shortcut => "shortcut".to_owned(),
+    }
 }
 
 fn assign(shortcut: &mut Shortcut, setting: Setting) -> Result<()> {
@@ -167,6 +176,7 @@ pub fn add(
         prefix: "umu-default".to_owned(),
         game_id: "umu-default".to_owned(),
         args,
+        options: OptionMap::new(),
         env: EnvMap::new(),
     };
     for setting in settings {
@@ -196,6 +206,24 @@ pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
         }
     }
     config.save()
+}
+
+pub fn use_options(config: &mut Config, name: &str, selections: Vec<Selection>) -> Result<()> {
+    let shortcut = get_mut(config, name)?;
+    options::select(&mut shortcut.options, selections)?;
+    config.save()
+}
+
+pub fn drop_options(config: &mut Config, name: &str, names: Vec<String>) -> Result<()> {
+    let shortcut = get_mut(config, name)?;
+    options::deselect(&mut shortcut.options, names);
+    config.save()
+}
+
+pub fn option_names() -> Vec<CompletionCandidate> {
+    let config = Config::load().unwrap_or_default();
+    let shortcut = options::typed_name().and_then(|name| find(&config, &name));
+    options::deselectable(shortcut.map(|s| &s.options))
 }
 
 pub fn rename(config: &mut Config, name: &str, new_name: &str) -> Result<()> {

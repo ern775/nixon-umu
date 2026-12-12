@@ -6,6 +6,7 @@ use clap_complete::CompletionCandidate;
 
 use crate::config::{Config, paths};
 use crate::env::{self, EnvVar, PrefixConfig};
+use crate::options::{self, Selection};
 use crate::proton;
 use crate::setting::Setting;
 
@@ -95,12 +96,36 @@ pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
     config.save()
 }
 
+pub fn use_options(config: &mut Config, name: &str, selections: Vec<Selection>) -> Result<()> {
+    ensure_known(config, name)?;
+    let prefix = config.prefixes.entry(name.to_owned()).or_default();
+    options::select(&mut prefix.options, selections)?;
+    config.save()
+}
+
+pub fn drop_options(config: &mut Config, name: &str, names: Vec<String>) -> Result<()> {
+    ensure_known(config, name)?;
+    let prefix = config.prefixes.entry(name.to_owned()).or_default();
+    options::deselect(&mut prefix.options, names);
+    config.prefixes.retain(|_, p| !p.is_empty());
+    config.save()
+}
+
+pub fn option_names() -> Vec<CompletionCandidate> {
+    let config = Config::load().unwrap_or_default();
+    let prefix = options::typed_name().and_then(|name| config.prefixes.get(&name));
+    options::deselectable(prefix.map(|p| &p.options))
+}
+
 pub fn show(config: &Config, name: &str) -> Result<()> {
     let path = ensure_known(config, name)?;
     println!("path={}", path.display());
     if let Some(prefix) = config.prefixes.get(name) {
         if let Some(proton) = &prefix.proton {
             println!("proton={proton}");
+        }
+        for (name, value) in &prefix.options {
+            println!("{name}={value}");
         }
         for (k, v) in &prefix.env {
             println!("env.{k}={v}");

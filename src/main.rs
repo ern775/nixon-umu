@@ -1,6 +1,7 @@
 mod config;
 mod edit;
 mod env;
+mod options;
 mod prefix;
 mod proton;
 mod runner;
@@ -17,6 +18,7 @@ use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand};
 use clap_complete::{ArgValueCandidates, ArgValueCompleter, CompleteEnv};
 
 use config::Config;
+use options::Selection;
 use setting::Setting;
 
 #[derive(Parser)]
@@ -48,6 +50,9 @@ enum Cmd {
     /// Manage protons
     #[command(subcommand)]
     Proton(ProtonCmd),
+    /// Manage options
+    #[command(subcommand)]
+    Option(OptionCmd),
 }
 
 #[derive(Subcommand)]
@@ -78,6 +83,20 @@ enum ShortcutCmd {
         /// args or env.KEY
         #[arg(required = true, value_name = "KEY", add = ArgValueCandidates::new(setting::shortcut_unset_keys))]
         keys: Vec<String>,
+    },
+    /// Turn options on or set their values
+    Use {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        #[arg(required = true, value_name = "OPTION[=VALUE]", add = ArgValueCompleter::new(options::selectable))]
+        options: Vec<Selection>,
+    },
+    /// Remove options (so they are inherited again)
+    Drop {
+        #[arg(add = ArgValueCandidates::new(shortcut::names))]
+        name: String,
+        #[arg(required = true, value_name = "OPTION", add = ArgValueCandidates::new(shortcut::option_names))]
+        options: Vec<String>,
     },
     /// Show a shortcut
     Show {
@@ -124,6 +143,20 @@ enum PrefixCmd {
         #[arg(required = true, value_name = "KEY", add = ArgValueCandidates::new(setting::prefix_unset_keys))]
         keys: Vec<String>,
     },
+    /// Turn options on or set their values
+    Use {
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        name: String,
+        #[arg(required = true, value_name = "OPTION[=VALUE]", add = ArgValueCompleter::new(options::selectable))]
+        options: Vec<Selection>,
+    },
+    /// Remove options
+    Drop {
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        name: String,
+        #[arg(required = true, value_name = "OPTION", add = ArgValueCandidates::new(prefix::option_names))]
+        options: Vec<String>,
+    },
     /// Show a prefix
     Show {
         #[arg(add = ArgValueCandidates::new(prefix::names))]
@@ -136,6 +169,12 @@ enum PrefixCmd {
 #[derive(Subcommand)]
 enum ProtonCmd {
     /// List protons
+    List,
+}
+
+#[derive(Subcommand)]
+enum OptionCmd {
+    /// List available options
     List,
 }
 
@@ -227,6 +266,8 @@ fn run(command: Option<Cmd>) -> Result<()> {
             }
             ShortcutCmd::Set { name, settings } => shortcut::set(&mut config, &name, settings),
             ShortcutCmd::Unset { name, keys } => shortcut::unset(&mut config, &name, keys),
+            ShortcutCmd::Use { name, options } => shortcut::use_options(&mut config, &name, options),
+            ShortcutCmd::Drop { name, options } => shortcut::drop_options(&mut config, &name, options),
             ShortcutCmd::Show { name } => shortcut::show(&config, &name),
             ShortcutCmd::Rename { name, new_name } => {
                 check_name(&new_name)?;
@@ -242,6 +283,8 @@ fn run(command: Option<Cmd>) -> Result<()> {
             PrefixCmd::Add { name, settings } => prefix::add(&mut config, &name, settings),
             PrefixCmd::Set { name, settings } => prefix::set(&mut config, &name, settings),
             PrefixCmd::Unset { name, keys } => prefix::unset(&mut config, &name, keys),
+            PrefixCmd::Use { name, options } => prefix::use_options(&mut config, &name, options),
+            PrefixCmd::Drop { name, options } => prefix::drop_options(&mut config, &name, options),
             PrefixCmd::Show { name } => prefix::show(&config, &name),
             PrefixCmd::List => {
                 for name in prefix::list()? {
@@ -250,6 +293,10 @@ fn run(command: Option<Cmd>) -> Result<()> {
                 Ok(())
             }
         },
+        Some(Cmd::Option(OptionCmd::List)) => {
+            options::list();
+            Ok(())
+        }
         Some(Cmd::Proton(ProtonCmd::List)) => {
             for name in proton::list()? {
                 println!("{name}");

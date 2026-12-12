@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
+use crate::options::{self, OptionMap};
 
 pub type EnvMap = BTreeMap<String, String>;
 
@@ -13,13 +14,15 @@ pub type EnvMap = BTreeMap<String, String>;
 pub struct PrefixConfig {
     #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
     pub env: EnvMap,
+    #[serde(default, skip_serializing_if = "OptionMap::is_empty")]
+    pub options: OptionMap,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proton: Option<String>,
 }
 
 impl PrefixConfig {
     pub fn is_empty(&self) -> bool {
-        self.env.is_empty() && self.proton.is_none()
+        self.env.is_empty() && self.options.is_empty() && self.proton.is_none()
     }
 }
 
@@ -90,11 +93,32 @@ pub fn resolve(config: &Config, shortcut: &crate::shortcut::Shortcut) -> EnvMap 
         .collect()
 }
 
+pub fn resolve_options(
+    config: &Config,
+    shortcut: &crate::shortcut::Shortcut,
+) -> BTreeMap<String, (String, Origin)> {
+    let mut out = BTreeMap::new();
+    if let Some(p) = config.prefixes.get(&shortcut.prefix) {
+        for (k, v) in &p.options {
+            out.insert(k.clone(), (v.clone(), Origin::Prefix));
+        }
+    }
+    for (k, v) in &shortcut.options {
+        out.insert(k.clone(), (v.clone(), Origin::Shortcut));
+    }
+    out
+}
+
 pub fn resolve_with_origin(
     config: &Config,
     shortcut: &crate::shortcut::Shortcut,
 ) -> BTreeMap<String, (String, Origin)> {
     let mut out = BTreeMap::new();
+    for (name, (value, origin)) in resolve_options(config, shortcut) {
+        for (var, value) in options::env_vars(&name, &value) {
+            out.insert(var, (value, origin));
+        }
+    }
     if let Some(p) = config.prefixes.get(&shortcut.prefix) {
         for (k, v) in &p.env {
             out.insert(k.clone(), (v.clone(), Origin::Prefix));
@@ -118,6 +142,7 @@ mod tests {
             prefix: prefix.into(),
             game_id: "umu-0".into(),
             args: vec![],
+            options: OptionMap::new(),
             env: env
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -173,5 +198,33 @@ mod tests {
             },
         );
         assert!(resolve(&config, &shortcut("p", &[])).is_empty());
+    }
+
+    #[test]
+    fn shortcut_option_overrides_prefix() {
+        let mut config = Config::default();
+        config.prefixes.insert(
+            "p".into(),
+            PrefixConfig {
+                options: [("mangohud", "on"), ("winedebug", "-all")]
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                ..Default::default()
+            },
+        );
+        let mut s = shortcut("p", &[]);
+        s.options.insert("mangohud".into(), "off".into());
+        let env = resolve(&config, &s);
+        assert!(!env.contains_key("MANGOHUD"));
+        assert_eq!(env["WINEDEBUG"], "-all");
+    }
+
+    #[test]
+    fn env_wins_over_option() {
+        let config = Config::default();
+        let mut s = shortcut("p", &[("MANGOHUD", "0")]);
+        s.options.insert("mangohud".into(), "on".into());
+        assert_eq!(resolve(&config, &s)["MANGOHUD"], "0");
     }
 }
