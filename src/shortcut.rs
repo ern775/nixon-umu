@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+use crate::env::{self, EnvMap};
+use crate::proton::Proton;
+
 use anyhow::{Context, Result, bail};
 use clap_complete::CompletionCandidate;
 use serde::{Deserialize, Serialize};
@@ -13,9 +16,11 @@ pub struct Shortcut {
     pub exe: PathBuf,
     pub prefix: String,
     pub game_id: String,
-    pub proton: String,
+    pub proton: Proton,
     #[serde(default)]
     pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
+    pub env: EnvMap,
 }
 
 fn find<'a>(config: &'a Config, name: &str) -> Option<&'a Shortcut> {
@@ -52,7 +57,12 @@ pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) ->
     let Some(shortcut) = find(config, name) else {
         bail!("unknown shortcut {name:?}");
     };
-    runner::run(shortcut, extra_args, dry_run)
+    runner::run(
+        shortcut,
+        &env::resolve(config, shortcut),
+        extra_args,
+        dry_run,
+    )
 }
 
 pub fn list(config: &Config) {

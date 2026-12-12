@@ -2,10 +2,11 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::env::EnvMap;
 use crate::prefix;
 use crate::shortcut::Shortcut;
 
-pub fn run(shortcut: &Shortcut, extra_args: &[String], dry_run: bool) -> Result<()> {
+pub fn run(shortcut: &Shortcut, env: &EnvMap, extra_args: &[String], dry_run: bool) -> Result<()> {
     let prefix = prefix::prefix_path(&shortcut.prefix)?;
 
     let mut cmd = Command::new("umu-run");
@@ -15,6 +16,7 @@ pub fn run(shortcut: &Shortcut, extra_args: &[String], dry_run: bool) -> Result<
         .env("WINEPREFIX", &prefix)
         .env("GAMEID", &shortcut.game_id)
         .env("PROTONPATH", &shortcut.proton);
+    cmd.envs(env);
     if let Some(dir) = shortcut.exe.parent() {
         cmd.current_dir(dir);
     }

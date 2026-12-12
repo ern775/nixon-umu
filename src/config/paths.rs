@@ -17,3 +17,8 @@ pub fn prefixes_dir() -> Result<PathBuf> {
     let dirs = BaseDirs::new().ok_or_else(|| anyhow!("no home directory"))?;
     Ok(dirs.home_dir().join("Games/umu"))
 }
+
+pub fn protons_dir() -> Result<PathBuf> {
+    let dirs = BaseDirs::new().ok_or_else(|| anyhow!("no home directory"))?;
+    Ok(dirs.data_dir().join("Steam/compatibilitytools.d"))
+}

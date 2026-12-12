@@ -1,16 +1,20 @@
 pub mod paths;
 
+use std::collections::BTreeMap;
 use std::fs;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::env::PrefixConfig;
 use crate::shortcut::Shortcut;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, rename = "shortcut")]
     pub shortcuts: Vec<Shortcut>,
+    #[serde(default, rename = "prefix", skip_serializing_if = "BTreeMap::is_empty")]
+    pub prefixes: BTreeMap<String, PrefixConfig>,
 }
 
 impl Config {

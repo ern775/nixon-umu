@@ -2,8 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use clap_complete::CompletionCandidate;
 
-use crate::config::paths;
+use crate::config::{Config, paths};
 
 pub fn prefix_path(name: &str) -> Result<PathBuf> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
@@ -40,4 +41,14 @@ pub fn list() -> Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
+}
+
+pub fn names() -> Vec<CompletionCandidate> {
+    let mut names = list().unwrap_or_default();
+    if let Ok(config) = Config::load() {
+        names.extend(config.prefixes.into_keys());
+    }
+    names.sort();
+    names.dedup();
+    names.into_iter().map(CompletionCandidate::new).collect()
 }

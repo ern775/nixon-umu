@@ -1,5 +1,7 @@
 mod config;
+mod env;
 mod prefix;
+mod proton;
 mod runner;
 mod shortcut;
 
@@ -11,6 +13,7 @@ use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand};
 use clap_complete::{ArgValueCandidates, CompleteEnv};
 
 use config::Config;
+use env::{EnvVar, Target};
 use shortcut::Shortcut;
 
 #[derive(Parser)]
@@ -30,6 +33,7 @@ enum Cli {
     /// Add a shortcut
     Add {
         name: String,
+        /// Executable path
         #[arg(short, long)]
         exe: PathBuf,
         #[arg(short, long, default_value = "umu-default")]
@@ -38,6 +42,9 @@ enum Cli {
         game_id: String,
         #[arg(long, default_value = "GE-Proton")]
         proton: String,
+        /// Environment variable for this shortcut
+        #[arg(long = "env", value_name = "KEY=VALUE")]
+        env: Vec<EnvVar>,
         #[arg(last = true)]
         args: Vec<String>,
     },
@@ -46,18 +53,91 @@ enum Cli {
         #[arg(add = ArgValueCandidates::new(shortcut::names))]
         name: String,
     },
+    /// Shortcut operations
+    #[command(subcommand)]
+    Shortcut(ShortcutCmd),
     /// Prefix operations
     #[command(subcommand)]
     Prefix(PrefixCmd),
+    /// Proton operations
+    #[command(subcommand)]
+    Proton(ProtonCmd),
+}
+
+#[derive(Subcommand)]
+enum ShortcutCmd {
+    /// Environment variables of shortcut
+    #[command(subcommand)]
+    Env(ShortcutEnvCmd),
 }
 
 #[derive(Subcommand)]
 enum PrefixCmd {
     /// Create a prefix
-    Create { name: String },
+    Create {
+        name: String,
+        /// Environment variable for this prefix
+        #[arg(long = "env", value_name = "KEY=VALUE")]
+        env: Vec<EnvVar>,
+    },
     /// List prefixes
     List,
+    /// Environment variables for a prefix
+    #[command(subcommand)]
+    Env(PrefixEnvCmd),
 }
+
+#[derive(Subcommand)]
+enum ProtonCmd {
+    /// List protons
+    List,
+}
+
+enum EnvOp {
+    Set(Vec<EnvVar>),
+    Unset(Vec<String>),
+    List,
+}
+
+macro_rules! env_cmd {
+    ($enum:ident, $candidates:path) => {
+        #[derive(Subcommand)]
+        enum $enum {
+            /// Set variables
+            Set {
+                #[arg(required = true, value_name = "KEY=VALUE")]
+                vars: Vec<EnvVar>,
+                #[arg(add = ArgValueCandidates::new($candidates))]
+                name: String,
+            },
+            /// Remove variables
+            Unset {
+                #[arg(required = true, value_name = "KEY")]
+                keys: Vec<String>,
+                #[arg(add = ArgValueCandidates::new($candidates))]
+                name: String,
+            },
+            /// List variables
+            List {
+                #[arg(add = ArgValueCandidates::new($candidates))]
+                name: String,
+            },
+        }
+
+        impl $enum {
+            fn into_parts(self) -> (String, EnvOp) {
+                match self {
+                    Self::Set { vars, name } => (name, EnvOp::Set(vars)),
+                    Self::Unset { keys, name } => (name, EnvOp::Unset(keys)),
+                    Self::List { name } => (name, EnvOp::List),
+                }
+            }
+        }
+    };
+}
+
+env_cmd!(ShortcutEnvCmd, shortcut::names);
+env_cmd!(PrefixEnvCmd, prefix::names);
 
 fn main() -> ExitCode {
     CompleteEnv::with_factory(completion_command).complete();
@@ -114,6 +194,7 @@ fn run(cli: Cli) -> Result<()> {
             prefix,
             game_id,
             proton,
+            env,
             args,
         } => shortcut::add(
             &mut config,
@@ -124,15 +205,53 @@ fn run(cli: Cli) -> Result<()> {
                 game_id,
                 proton,
                 args,
+                env: env.into_iter().map(|v| (v.key, v.value)).collect(),
             },
         ),
         Cli::Remove { name } => shortcut::remove(&mut config, &name),
-        Cli::Prefix(PrefixCmd::Create { name }) => prefix::create(&name),
+        Cli::Shortcut(ShortcutCmd::Env(cmd)) => {
+            let (name, op) = cmd.into_parts();
+            run_env(&mut config, Target::Shortcut(&name), op)
+        }
+        Cli::Prefix(PrefixCmd::Create { name, env }) => {
+            prefix::create(&name)?;
+            if !env.is_empty() {
+                env::apply(&mut config, Target::Prefix(&name), env)?;
+            }
+            Ok(())
+        }
         Cli::Prefix(PrefixCmd::List) => {
             for name in prefix::list()? {
                 println!("{name}");
             }
             Ok(())
         }
+        Cli::Prefix(PrefixCmd::Env(cmd)) => {
+            let (name, op) = cmd.into_parts();
+            run_env(&mut config, Target::Prefix(&name), op)
+        }
+        Cli::Proton(ProtonCmd::List) => {
+            for name in proton::list()? {
+                println!("{name}");
+            }
+            Ok(())
+        }
     }
+}
+
+fn run_env(config: &mut Config, target: Target<'_>, op: EnvOp) -> Result<()> {
+    match op {
+        EnvOp::Set(vars) => {
+            for (key, old) in env::apply(config, target, vars)? {
+                eprintln!("note: replaced {key} (was {old:?})");
+            }
+        }
+        EnvOp::Unset(keys) => {
+            for key in env::remove(config, target, &keys)? {
+                eprintln!("note: {key} was not set");
+            }
+        }
+        EnvOp::List => env::list(config, target)?,
+    }
+    Ok(())
 }
