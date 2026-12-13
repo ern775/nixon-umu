@@ -23,9 +23,6 @@ pub fn run(
         .env("GAMEID", &shortcut.game_id)
         .env("PROTONPATH", proton);
     cmd.envs(env);
-    if let Some(dir) = shortcut.exe.parent() {
-        cmd.current_dir(dir);
-    }
 
     if dry_run {
         println!("{cmd:?}");
