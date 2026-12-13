@@ -18,8 +18,15 @@ fn base_dirs() -> Result<BaseDirs> {
     BaseDirs::new().ok_or_else(|| anyhow!("no home directory"))
 }
 
-pub fn prefixes_dir() -> Result<PathBuf> {
+pub fn default_prefixes_dir() -> Result<PathBuf> {
     Ok(base_dirs()?.home_dir().join("Games/umu"))
+}
+
+pub fn expand_home(path: &Path) -> Result<PathBuf> {
+    Ok(match path.strip_prefix("~") {
+        Ok(rest) => base_dirs()?.home_dir().join(rest),
+        Err(_) => path.to_path_buf(),
+    })
 }
 
 pub fn protons_dir() -> Result<PathBuf> {

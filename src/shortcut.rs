@@ -6,7 +6,7 @@ use clap_complete::CompletionCandidate;
 use inquire::{InquireError, Select};
 use serde::{Deserialize, Serialize};
 
-use crate::config::Config;
+use crate::config::{Config, paths};
 use crate::env::{self, EnvMap, Origin};
 use crate::options::{self, OptionMap, Selection};
 use crate::setting::{self, Setting};
@@ -47,13 +47,7 @@ fn get_mut<'a>(config: &'a mut Config, name: &str) -> Result<&'a mut Shortcut> {
 
 fn canonical(exe: &Path) -> Result<PathBuf> {
     // shells don't expand `~` after `exe=`
-    let exe = match exe.strip_prefix("~") {
-        Ok(rest) => directories::BaseDirs::new()
-            .context("couldn't find the home directory")?
-            .home_dir()
-            .join(rest),
-        Err(_) => exe.to_path_buf(),
-    };
+    let exe = paths::expand_home(exe)?;
     exe.canonicalize()
         .with_context(|| format!("couldn't find {}", exe.display()))
 }
@@ -84,8 +78,10 @@ fn bash_escape(name: &str) -> String {
 pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) -> Result<()> {
     let shortcut = get(config, name)?;
     let proton = prefix::proton(config, &shortcut.prefix).unwrap_or(proton::DEFAULT);
+    let prefix = prefix::prefix_path(config, &shortcut.prefix)?;
     runner::run(
         shortcut,
+        &prefix,
         proton,
         &env::resolve(config, shortcut),
         extra_args,
@@ -152,7 +148,7 @@ fn assign(shortcut: &mut Shortcut, Setting { key, value }: Setting) -> Result<()
     match key.as_str() {
         "exe" => shortcut.exe = canonical(Path::new(&value))?,
         "prefix" => {
-            prefix::prefix_path(&value)?;
+            prefix::check_name(&value)?;
             shortcut.prefix = value;
         }
         "game-id" => shortcut.game_id = value,

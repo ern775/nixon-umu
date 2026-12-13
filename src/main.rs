@@ -12,10 +12,11 @@ mod umu;
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Result, bail};
-use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand};
+use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand, ValueHint};
 use clap_complete::env::{Bash, Elvish, Fish, Powershell, Shells};
 use clap_complete::{ArgValueCandidates, ArgValueCompleter, CompleteEnv};
 
@@ -190,6 +191,15 @@ enum PrefixCmd {
         #[arg(add = ArgValueCandidates::new(prefix::names))]
         name: String,
     },
+    /// Show or set the directory prefixes are stored in
+    Dir {
+        /// New prefix directory
+        #[arg(value_hint = ValueHint::DirPath)]
+        path: Option<PathBuf>,
+        /// Use the default directory (~/Games/umu)
+        #[arg(long)]
+        default: bool,
+    },
     /// List prefixes
     List,
 }
@@ -322,8 +332,16 @@ fn run(command: Option<Cmd>) -> Result<()> {
             PrefixCmd::Use { name, options } => prefix::use_options(&mut config, &name, options),
             PrefixCmd::Drop { name, options } => prefix::drop_options(&mut config, &name, options),
             PrefixCmd::Show { name } => prefix::show(&config, &name),
+            PrefixCmd::Dir { path, default } => {
+                let path = match (default, path) {
+                    (true, None) => Some(config::paths::default_prefixes_dir()?),
+                    (true, Some(_)) => bail!("--default can't be used with a path"),
+                    (false, path) => path,
+                };
+                prefix::set_dir(&mut config, path)
+            }
             PrefixCmd::List => {
-                for name in prefix::list()? {
+                for name in prefix::list(&config)? {
                     println!("{name}");
                 }
                 Ok(())

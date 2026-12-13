@@ -2,6 +2,7 @@ pub mod paths;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,8 @@ use crate::shortcut::Shortcut;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Config {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix_dir: Option<PathBuf>,
     #[serde(default, rename = "shortcut")]
     pub shortcuts: Vec<Shortcut>,
     #[serde(default, rename = "prefix", skip_serializing_if = "BTreeMap::is_empty")]
@@ -45,11 +48,11 @@ impl Config {
             {
                 bail!("duplicate shortcut {:?}", s.name);
             }
-            prefix::prefix_path(&s.prefix)?;
+            prefix::check_name(&s.prefix)?;
             options::validate(&s.options)?;
         }
         for (name, p) in &self.prefixes {
-            prefix::prefix_path(name)?;
+            prefix::check_name(name)?;
             options::validate(&p.options)?;
         }
         Ok(())

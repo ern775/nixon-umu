@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
@@ -8,18 +9,17 @@ use crate::shortcut::Shortcut;
 
 pub fn run(
     shortcut: &Shortcut,
+    prefix: &Path,
     proton: &str,
     env: &EnvMap,
     extra_args: &[String],
     dry_run: bool,
 ) -> Result<()> {
-    let prefix = prefix::prefix_path(&shortcut.prefix)?;
-
     let mut cmd = Command::new("umu-run");
     cmd.arg(&shortcut.exe)
         .args(&shortcut.args)
         .args(extra_args)
-        .env("WINEPREFIX", &prefix)
+        .env("WINEPREFIX", prefix)
         .env("GAMEID", &shortcut.game_id)
         .env("PROTONPATH", proton);
     cmd.envs(env);
@@ -29,7 +29,7 @@ pub fn run(
         return Ok(());
     }
 
-    prefix::ensure_dir(&prefix)?;
+    prefix::ensure_dir(prefix)?;
     let status = cmd.status().context("failed to run umu-run")?;
     if !status.success() {
         bail!("umu-run exited with {status}");

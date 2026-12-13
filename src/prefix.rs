@@ -10,11 +10,51 @@ use crate::options::{self, Selection};
 use crate::proton;
 use crate::setting::{self, Setting};
 
-pub fn prefix_path(name: &str) -> Result<PathBuf> {
+pub fn check_name(name: &str) -> Result<()> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
         bail!("invalid prefix name {name:?}");
     }
-    Ok(paths::prefixes_dir()?.join(name))
+    Ok(())
+}
+
+pub fn prefixes_dir(config: &Config) -> Result<&Path> {
+    match &config.prefix_dir {
+        Some(dir) => Ok(dir),
+        None => bail!(
+            "prefix directory isn't configured, choose one with `nixon-umu prefix dir <PATH>` \
+             or use the default ({}) with `nixon-umu prefix dir --default`",
+            paths::default_prefixes_dir()?.display()
+        ),
+    }
+}
+
+pub fn prefix_path(config: &Config, name: &str) -> Result<PathBuf> {
+    check_name(name)?;
+    Ok(prefixes_dir(config)?.join(name))
+}
+
+pub fn set_dir(config: &mut Config, path: Option<PathBuf>) -> Result<()> {
+    let Some(path) = path else {
+        match &config.prefix_dir {
+            Some(dir) => println!("{}", dir.display()),
+            None => prefixes_dir(config).map(drop)?,
+        }
+        return Ok(());
+    };
+    let dir = std::path::absolute(paths::expand_home(&path)?)?;
+    if dir.exists() && !dir.is_dir() {
+        bail!("{} isn't a directory", dir.display());
+    }
+    let moved_from = config
+        .prefix_dir
+        .as_ref()
+        .filter(|old| **old != dir && !paths::subdirs(old).unwrap_or_default().is_empty());
+    if let Some(old) = moved_from {
+        eprintln!("note: existing prefixes in {} are not moved", old.display());
+    }
+    println!("prefix directory set to {}", dir.display());
+    config.prefix_dir = Some(dir);
+    config.save()
 }
 
 pub fn ensure_dir(path: &Path) -> Result<()> {
@@ -22,7 +62,7 @@ pub fn ensure_dir(path: &Path) -> Result<()> {
 }
 
 fn ensure_known(config: &Config, name: &str) -> Result<PathBuf> {
-    let path = prefix_path(name)?;
+    let path = prefix_path(config, name)?;
     if !path.exists() && !config.prefixes.contains_key(name) {
         bail!("unknown prefix {name:?}");
     }
@@ -49,7 +89,7 @@ fn assign(prefix: &mut PrefixConfig, Setting { key, value }: Setting) -> Result<
 }
 
 pub fn add(config: &mut Config, name: &str, settings: Vec<Setting>) -> Result<()> {
-    let path = prefix_path(name)?;
+    let path = prefix_path(config, name)?;
     if path.exists() {
         bail!("prefix {name:?} already exists");
     }
@@ -129,15 +169,14 @@ pub fn show(config: &Config, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn list() -> Result<Vec<String>> {
-    paths::subdirs(&paths::prefixes_dir()?)
+pub fn list(config: &Config) -> Result<Vec<String>> {
+    paths::subdirs(prefixes_dir(config)?)
 }
 
 pub fn all() -> Vec<String> {
-    let mut names = list().unwrap_or_default();
-    if let Ok(config) = Config::load() {
-        names.extend(config.prefixes.into_keys());
-    }
+    let config = Config::load().unwrap_or_default();
+    let mut names = list(&config).unwrap_or_default();
+    names.extend(config.prefixes.into_keys());
     names.sort();
     names.dedup();
     names
