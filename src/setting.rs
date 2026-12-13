@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::str::FromStr;
 
@@ -29,10 +30,16 @@ impl FromStr for Setting {
     }
 }
 
+fn env_candidates(env: Option<&EnvMap>, proton: &str) -> BTreeSet<String> {
+    let mut names = proton::env_names(proton);
+    names.extend(env.into_iter().flatten().map(|(var, _)| var.clone()));
+    names
+}
+
 fn complete(
     current: &OsStr,
     keys: &[&str],
-    env: Option<&EnvMap>,
+    env: BTreeSet<String>,
     values: impl Fn(&str) -> Vec<String>,
 ) -> Vec<CompletionCandidate> {
     let Some(current) = current.to_str() else {
@@ -46,8 +53,7 @@ fn complete(
             .collect(),
         None if current.starts_with("env.") => env
             .into_iter()
-            .flatten()
-            .map(|(var, _)| format!("env.{var}="))
+            .map(|var| format!("env.{var}="))
             .filter(|c| c.starts_with(current))
             .map(CompletionCandidate::new)
             .collect(),
@@ -80,11 +86,14 @@ fn typed_prefix_env<'a>(config: &'a Config, verb: &str) -> Option<&'a EnvMap> {
 
 pub fn shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
     let config = Config::load().unwrap_or_default();
-    let env = typed_shortcut(&config, "set").map(|s| &s.env);
+    let shortcut = typed_shortcut(&config, "set");
+    let proton = shortcut
+        .and_then(|s| prefix::proton(&config, &s.prefix))
+        .unwrap_or(proton::DEFAULT);
     complete(
         current,
         &["exe=", "prefix=", "game-id=", "args=", "env."],
-        env,
+        env_candidates(shortcut.map(|s| &s.env), proton),
         |key| match key {
             "prefix" => prefix::all(),
             _ => Vec::new(),
@@ -94,14 +103,28 @@ pub fn shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
 
 pub fn prefix_settings(current: &OsStr) -> Vec<CompletionCandidate> {
     let config = Config::load().unwrap_or_default();
+    let name = typed_name("set");
+    let proton = name
+        .as_deref()
+        .and_then(|n| prefix::proton(&config, n))
+        .unwrap_or(proton::DEFAULT);
     let env = typed_prefix_env(&config, "set");
-    complete(current, &["proton=", "env."], env, |key| match key {
-        "proton" => proton::list().unwrap_or_default(),
-        _ => Vec::new(),
-    })
+    complete(
+        current,
+        &["proton=", "env."],
+        env_candidates(env, proton),
+        |key| match key {
+            "proton" => proton::list().unwrap_or_default(),
+            _ => Vec::new(),
+        },
+    )
 }
 
-fn complete_unset(current: &OsStr, keys: &[&str], env: Option<&EnvMap>) -> Vec<CompletionCandidate> {
+fn complete_unset(
+    current: &OsStr,
+    keys: &[&str],
+    env: Option<&EnvMap>,
+) -> Vec<CompletionCandidate> {
     let Some(current) = current.to_str() else {
         return Vec::new();
     };
