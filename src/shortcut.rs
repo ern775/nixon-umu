@@ -195,8 +195,10 @@ pub fn add(
         assign(&mut shortcut, setting)?;
     }
     if !has_game_id && io::stdin().is_terminal() && io::stdout().is_terminal() {
-        if let Err(e) = fetch_game_id(&mut shortcut, None) {
-            eprintln!("warning: {e:#}, using {}", umu::DEFAULT);
+        match fetch_game_id(config, &shortcut, None) {
+            Ok(Some(id)) => shortcut.game_id = id,
+            Ok(None) => {}
+            Err(e) => eprintln!("warning: {e:#}, using {}", umu::DEFAULT),
         }
     }
     config.shortcuts.push(shortcut);
@@ -267,25 +269,31 @@ pub fn remove(config: &mut Config, name: &str) -> Result<()> {
     config.save()
 }
 
-fn fetch_game_id(shortcut: &mut Shortcut, query: Option<String>) -> Result<()> {
+fn fetch_game_id(
+    config: &Config,
+    shortcut: &Shortcut,
+    query: Option<String>,
+) -> Result<Option<String>> {
+    let proton = prefix::proton(config, &shortcut.prefix).unwrap_or(proton::DEFAULT);
     let query = query.unwrap_or_else(|| shortcut.name.clone());
-    if let Some(id) = umu::pick(&query)? {
-        shortcut.game_id = id;
-    }
-    Ok(())
+    umu::pick(proton, &query)
 }
 
 pub fn game_id_add(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
-    let shortcut = get_mut(config, name)?;
+    let shortcut = get(config, name)?;
     if shortcut.game_id != umu::DEFAULT {
         bail!("{name:?} already has game-id {}, use update", shortcut.game_id);
     }
-    fetch_game_id(shortcut, query)?;
+    if let Some(id) = fetch_game_id(config, shortcut, query)? {
+        get_mut(config, name)?.game_id = id;
+    }
     config.save()
 }
 
 pub fn game_id_update(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
-    fetch_game_id(get_mut(config, name)?, query)?;
+    if let Some(id) = fetch_game_id(config, get(config, name)?, query)? {
+        get_mut(config, name)?.game_id = id;
+    }
     config.save()
 }
 

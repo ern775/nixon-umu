@@ -2,25 +2,28 @@ use std::fmt;
 
 use anyhow::{Context, Result};
 use inquire::{InquireError, Select};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::Deserialize;
+
+use crate::config::paths;
 
 pub const DEFAULT: &str = "umu-default";
 
-const API: &str = "https://umu.openwinecomponents.org/umu_api.php";
-
-#[derive(Deserialize)]
-struct Id {
-    umu_id: String,
-}
-
 #[derive(Deserialize)]
 struct Entry {
+    #[serde(rename = "TITLE")]
     title: Option<String>,
-    acronym: Option<String>,
+    #[serde(rename = "STORE")]
     store: Option<String>,
+    #[serde(rename = "CODENAME")]
     codename: Option<String>,
-    exe_string: Option<String>,
+    #[serde(rename = "UMU_ID")]
+    umu_id: String,
+    #[serde(rename = "COMMON ACRONYM (Optional)")]
+    acronym: Option<String>,
+    #[serde(rename = "NOTE (Optional)")]
     notes: Option<String>,
+    #[serde(rename = "EXE_STRINGS (Optional)")]
+    exe_string: Option<String>,
 }
 
 struct Game {
@@ -71,33 +74,49 @@ impl fmt::Display for Game {
     }
 }
 
-fn get<T: DeserializeOwned>(key: &str, value: &str) -> Result<Vec<T>> {
-    ureq::get(API)
-        .query(key, value)
-        .call()
-        .context("couldn't reach the umu database")?
-        .body_mut()
-        .read_json()
-        .context("unexpected response from the umu database")
+fn load(proton: &str) -> Result<Vec<Entry>> {
+    let path = paths::protons_dir()?
+        .join(proton)
+        .join("protonfixes/umu-database.csv");
+    csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_path(&path)
+        .with_context(|| format!("couldn't open {}", path.display()))?
+        .deserialize()
+        .collect::<Result<_, _>>()
+        .with_context(|| format!("couldn't parse {}", path.display()))
 }
 
-fn search(title: &str) -> Result<Vec<Game>> {
+fn search(proton: &str, title: &str) -> Result<Vec<Game>> {
+    let query = title.to_lowercase();
+    let entries = load(proton)?;
     let mut ids: Vec<String> = Vec::new();
-    for Id { umu_id } in get::<Id>("title", title)? {
-        if !ids.contains(&umu_id) {
-            ids.push(umu_id);
+    for e in &entries {
+        let matches = e
+            .title
+            .as_deref()
+            .is_some_and(|t| t.to_lowercase().contains(&query));
+        if matches && !ids.contains(&e.umu_id) {
+            ids.push(e.umu_id.clone());
         }
     }
-    ids.into_iter()
-        .map(|id| {
-            let entries = get("umu_id", &id)?;
-            Ok(Game { id, entries })
+    let mut games: Vec<Game> = ids
+        .into_iter()
+        .map(|id| Game {
+            id,
+            entries: Vec::new(),
         })
-        .collect()
+        .collect();
+    for e in entries {
+        if let Some(game) = games.iter_mut().find(|g| g.id == e.umu_id) {
+            game.entries.push(e);
+        }
+    }
+    Ok(games)
 }
 
-pub fn pick(title: &str) -> Result<Option<String>> {
-    let games = search(title)?;
+pub fn pick(proton: &str, title: &str) -> Result<Option<String>> {
+    let games = search(proton, title)?;
     if games.is_empty() {
         println!("no game-id found for {title:?}");
         return Ok(None);
