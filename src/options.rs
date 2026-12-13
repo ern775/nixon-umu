@@ -25,6 +25,12 @@ pub struct OptionDef {
 
 pub const CATALOG: &[OptionDef] = &[
     OptionDef {
+        name: "force-igpu",
+        about: "use iGPU for rendering",
+        vars: &["MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE"],
+        kind: Kind::Flag,
+    },
+    OptionDef {
         name: "wayland",
         about: "use native Wayland instead of XWayland",
         vars: &["PROTON_ENABLE_WAYLAND"],
