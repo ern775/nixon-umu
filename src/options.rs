@@ -116,7 +116,7 @@ pub fn select(options: &mut OptionMap, selections: Vec<Selection>) -> Result<()>
 pub fn deselect(options: &mut OptionMap, names: Vec<String>) {
     for name in names {
         if options.remove(&name).is_none() {
-            eprintln!("note: {name} was not set");
+            eprintln!("{name} was not set");
         }
     }
 }

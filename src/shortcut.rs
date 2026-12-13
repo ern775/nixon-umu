@@ -26,6 +26,10 @@ pub struct Shortcut {
     pub env: EnvMap,
 }
 
+fn updated(name: &str) -> String {
+    format!("updated shortcut {name:?}")
+}
+
 fn find<'a>(config: &'a Config, name: &str) -> Option<&'a Shortcut> {
     config
         .shortcuts
@@ -176,6 +180,7 @@ pub fn add(
     if !settings.iter().any(|s| s.key == "exe") {
         bail!("missing exe=PATH");
     }
+    let message = format!("added shortcut {name:?}");
     let mut shortcut = Shortcut {
         name,
         exe: PathBuf::new(),
@@ -197,7 +202,7 @@ pub fn add(
         }
     }
     config.shortcuts.push(shortcut);
-    config.save()
+    config.save_with(message)
 }
 
 pub fn set(config: &mut Config, name: &str, settings: Vec<Setting>) -> Result<()> {
@@ -205,7 +210,7 @@ pub fn set(config: &mut Config, name: &str, settings: Vec<Setting>) -> Result<()
     for setting in settings {
         assign(shortcut, setting)?;
     }
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
@@ -219,19 +224,19 @@ pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
             bail!("can't unset {key:?} (args, env.KEY)");
         }
     }
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn use_options(config: &mut Config, name: &str, selections: Vec<Selection>) -> Result<()> {
     let shortcut = get_mut(config, name)?;
     options::select(&mut shortcut.options, selections)?;
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn drop_options(config: &mut Config, name: &str, names: Vec<String>) -> Result<()> {
     let shortcut = get_mut(config, name)?;
     options::deselect(&mut shortcut.options, names);
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn option_names() -> Vec<CompletionCandidate> {
@@ -249,7 +254,7 @@ pub fn rename(config: &mut Config, name: &str, new_name: &str) -> Result<()> {
         bail!("shortcut {new_name:?} already exists");
     }
     get_mut(config, name)?.name = new_name.to_owned();
-    config.save()
+    config.save_with(format!("renamed shortcut {name:?} to {new_name:?}"))
 }
 
 pub fn remove(config: &mut Config, name: &str) -> Result<()> {
@@ -259,7 +264,7 @@ pub fn remove(config: &mut Config, name: &str) -> Result<()> {
         .position(|s| s.name.eq_ignore_ascii_case(name))
         .with_context(|| format!("unknown shortcut {name:?}"))?;
     config.shortcuts.remove(i);
-    config.save()
+    config.save_with(format!("removed shortcut {name:?}"))
 }
 
 fn fetch_game_id(
@@ -274,8 +279,8 @@ fn fetch_game_id(
 
 pub fn game_id_update(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
     if let Some(id) = fetch_game_id(config, get(config, name)?, query)? {
-        get_mut(config, name)?.game_id = id;
-        config.save()?;
+        get_mut(config, name)?.game_id = id.clone();
+        config.save_with(format!("game-id of {name:?} set to {id}"))?;
     }
     Ok(())
 }
@@ -290,5 +295,5 @@ pub fn game_id_add(config: &mut Config, name: &str, query: Option<String>) -> Re
 
 pub fn game_id_delete(config: &mut Config, name: &str) -> Result<()> {
     get_mut(config, name)?.game_id = umu::DEFAULT.to_owned();
-    config.save()
+    config.save_with(format!("game-id of {name:?} reset to {}", umu::DEFAULT))
 }

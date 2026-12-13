@@ -22,7 +22,10 @@ pub fn run() -> Result<()> {
     fs::remove_file(&tmp).ok();
 
     match edited? {
-        Some(text) => fs::write(&path, text)?,
+        Some(text) => {
+            fs::write(&path, text).with_context(|| format!("couldn't save {}", path.display()))?;
+            println!("config saved");
+        }
         None => println!("no changes"),
     }
     Ok(())

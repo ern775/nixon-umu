@@ -10,6 +10,10 @@ use crate::options::{self, Selection};
 use crate::proton;
 use crate::setting::{self, Setting};
 
+fn updated(name: &str) -> String {
+    format!("updated prefix {name:?}")
+}
+
 pub fn check_name(name: &str) -> Result<()> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') {
         bail!("invalid prefix name {name:?}");
@@ -50,11 +54,11 @@ pub fn set_dir(config: &mut Config, path: Option<PathBuf>) -> Result<()> {
         .as_ref()
         .filter(|old| **old != dir && !paths::subdirs(old).unwrap_or_default().is_empty());
     if let Some(old) = moved_from {
-        eprintln!("note: existing prefixes in {} are not moved", old.display());
+        eprintln!("existing prefixes in {} are not moved", old.display());
     }
-    println!("prefix directory set to {}", dir.display());
+    let message = format!("prefix directory set to {}", dir.display());
     config.prefix_dir = Some(dir);
-    config.save()
+    config.save_with(message)
 }
 
 pub fn ensure_dir(path: &Path) -> Result<()> {
@@ -112,7 +116,7 @@ pub fn set(config: &mut Config, name: &str, settings: Vec<Setting>) -> Result<()
     for setting in settings {
         assign(prefix, setting)?;
     }
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
@@ -128,14 +132,14 @@ pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
         }
     }
     config.prefixes.retain(|_, p| !p.is_empty());
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn use_options(config: &mut Config, name: &str, selections: Vec<Selection>) -> Result<()> {
     ensure_known(config, name)?;
     let prefix = config.prefixes.entry(name.to_owned()).or_default();
     options::select(&mut prefix.options, selections)?;
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn drop_options(config: &mut Config, name: &str, names: Vec<String>) -> Result<()> {
@@ -143,7 +147,7 @@ pub fn drop_options(config: &mut Config, name: &str, names: Vec<String>) -> Resu
     let prefix = config.prefixes.entry(name.to_owned()).or_default();
     options::deselect(&mut prefix.options, names);
     config.prefixes.retain(|_, p| !p.is_empty());
-    config.save()
+    config.save_with(updated(name))
 }
 
 pub fn option_names() -> Vec<CompletionCandidate> {

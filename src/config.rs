@@ -1,6 +1,7 @@
 pub mod paths;
 
 use std::collections::BTreeMap;
+use std::fmt::Display;
 use std::fs;
 use std::path::PathBuf;
 
@@ -28,7 +29,8 @@ impl Config {
         if !path.exists() {
             return Ok(Self::default());
         }
-        let text = fs::read_to_string(&path)?;
+        let text = fs::read_to_string(&path)
+            .with_context(|| format!("couldn't read {}", path.display()))?;
         let mut config: Self =
             toml::from_str(&text).with_context(|| format!("couldn't parse {}", path.display()))?;
         config.sort();
@@ -60,8 +62,16 @@ impl Config {
 
     pub fn save(&mut self) -> Result<()> {
         self.sort();
-        fs::create_dir_all(paths::config_dir()?)?;
-        fs::write(paths::config_file()?, toml::to_string_pretty(self)?)?;
+        let dir = paths::config_dir()?;
+        fs::create_dir_all(&dir).with_context(|| format!("couldn't create {}", dir.display()))?;
+        let path = paths::config_file()?;
+        fs::write(&path, toml::to_string_pretty(self)?)
+            .with_context(|| format!("couldn't save {}", path.display()))
+    }
+
+    pub fn save_with(&mut self, message: impl Display) -> Result<()> {
+        self.save()?;
+        println!("{message}");
         Ok(())
     }
 }

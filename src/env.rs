@@ -51,7 +51,7 @@ pub fn check(key: &str, value: &str) -> Result<()> {
 
 pub fn unset(env: &mut EnvMap, var: &str) {
     if env.remove(var).is_none() {
-        eprintln!("note: {var} was not set");
+        eprintln!("{var} was not set");
     }
 }
 

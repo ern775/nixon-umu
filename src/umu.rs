@@ -126,7 +126,10 @@ pub fn pick(proton: &str, title: &str) -> Result<Option<String>> {
             game.print_info();
             Ok(Some(game.id))
         }
-        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),
+        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => {
+            println!("no game-id selected");
+            Ok(None)
+        }
         Err(e) => Err(e.into()),
     }
 }
