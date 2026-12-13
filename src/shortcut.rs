@@ -7,7 +7,7 @@ use inquire::{InquireError, Select};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
-use crate::env::{self, EnvMap, EnvVar, Origin};
+use crate::env::{self, EnvMap, Origin};
 use crate::options::{self, OptionMap, Selection};
 use crate::setting::{self, Setting};
 use crate::{prefix, proton, runner, umu};
@@ -135,7 +135,7 @@ pub fn show(config: &Config, name: &str) -> Result<()> {
     for (name, (value, origin)) in env::resolve_options(config, shortcut) {
         println!("{name}={value}\t({})", origin_label(origin, shortcut));
     }
-    for (k, (v, origin)) in env::resolve_with_origin(config, shortcut) {
+    for (k, (v, origin)) in env::resolve_env(config, shortcut) {
         println!("env.{k}={v}\t({})", origin_label(origin, shortcut));
     }
     Ok(())
@@ -148,8 +148,7 @@ fn origin_label(origin: Origin, shortcut: &Shortcut) -> String {
     }
 }
 
-fn assign(shortcut: &mut Shortcut, setting: Setting) -> Result<()> {
-    let Setting { key, value } = setting;
+fn assign(shortcut: &mut Shortcut, Setting { key, value }: Setting) -> Result<()> {
     match key.as_str() {
         "exe" => shortcut.exe = canonical(Path::new(&value))?,
         "prefix" => {
@@ -158,13 +157,13 @@ fn assign(shortcut: &mut Shortcut, setting: Setting) -> Result<()> {
         }
         "game-id" => shortcut.game_id = value,
         "args" => shortcut.args = shlex::split(&value).context("unbalanced quotes in args")?,
-        _ => match key.strip_prefix("env.") {
-            Some(var) => {
-                let var = EnvVar::new(var, value)?;
-                shortcut.env.insert(var.key, var.value);
-            }
-            None => bail!("unknown key {key:?} (exe, prefix, game-id, args, env.KEY)"),
-        },
+        _ => {
+            let Some(var) = key.strip_prefix("env.") else {
+                bail!("unknown key {key:?} (exe, prefix, game-id, args, env.KEY)");
+            };
+            env::check(var, &value)?;
+            shortcut.env.insert(var.to_owned(), value);
+        }
     }
     Ok(())
 }
@@ -216,12 +215,12 @@ pub fn set(config: &mut Config, name: &str, settings: Vec<Setting>) -> Result<()
 pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
     let shortcut = get_mut(config, name)?;
     for key in keys {
-        match key.as_str() {
-            "args" => shortcut.args.clear(),
-            _ => match key.strip_prefix("env.") {
-                Some(var) => env::unset(&mut shortcut.env, var),
-                None => bail!("can't unset {key:?} (args, env.KEY)"),
-            },
+        if key == "args" {
+            shortcut.args.clear();
+        } else if let Some(var) = key.strip_prefix("env.") {
+            env::unset(&mut shortcut.env, var);
+        } else {
+            bail!("can't unset {key:?} (args, env.KEY)");
         }
     }
     config.save()
@@ -258,13 +257,11 @@ pub fn rename(config: &mut Config, name: &str, new_name: &str) -> Result<()> {
 }
 
 pub fn remove(config: &mut Config, name: &str) -> Result<()> {
-    let Some(i) = config
+    let i = config
         .shortcuts
         .iter()
         .position(|s| s.name.eq_ignore_ascii_case(name))
-    else {
-        bail!("unknown shortcut {name:?}");
-    };
+        .with_context(|| format!("unknown shortcut {name:?}"))?;
     config.shortcuts.remove(i);
     config.save()
 }
@@ -279,22 +276,20 @@ fn fetch_game_id(
     umu::pick(proton, &query)
 }
 
-pub fn game_id_add(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
-    let shortcut = get(config, name)?;
-    if shortcut.game_id != umu::DEFAULT {
-        bail!("{name:?} already has game-id {}, use update", shortcut.game_id);
-    }
-    if let Some(id) = fetch_game_id(config, shortcut, query)? {
-        get_mut(config, name)?.game_id = id;
-    }
-    config.save()
-}
-
 pub fn game_id_update(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
     if let Some(id) = fetch_game_id(config, get(config, name)?, query)? {
         get_mut(config, name)?.game_id = id;
+        config.save()?;
     }
-    config.save()
+    Ok(())
+}
+
+pub fn game_id_add(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {
+    let current = &get(config, name)?.game_id;
+    if current != umu::DEFAULT {
+        bail!("{name:?} already has game-id {current}, use update");
+    }
+    game_id_update(config, name, query)
 }
 
 pub fn game_id_delete(config: &mut Config, name: &str) -> Result<()> {

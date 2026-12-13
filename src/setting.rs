@@ -6,7 +6,7 @@ use anyhow::{Error, Result, bail};
 use clap_complete::CompletionCandidate;
 
 use crate::config::Config;
-use crate::env::EnvMap;
+use crate::env::{EnvMap, PrefixConfig};
 use crate::shortcut::Shortcut;
 use crate::{prefix, proton};
 
@@ -32,7 +32,7 @@ impl FromStr for Setting {
 
 fn env_candidates(env: Option<&EnvMap>, proton: &str) -> BTreeSet<String> {
     let mut names = proton::env_names(proton);
-    names.extend(env.into_iter().flatten().map(|(var, _)| var.clone()));
+    names.extend(env.into_iter().flat_map(|env| env.keys().cloned()));
     names
 }
 
@@ -79,9 +79,8 @@ fn typed_shortcut<'a>(config: &'a Config, verb: &str) -> Option<&'a Shortcut> {
         .find(|s| s.name.eq_ignore_ascii_case(&name))
 }
 
-fn typed_prefix_env<'a>(config: &'a Config, verb: &str) -> Option<&'a EnvMap> {
-    let name = typed_name(verb)?;
-    Some(&config.prefixes.get(&name)?.env)
+fn typed_prefix<'a>(config: &'a Config, verb: &str) -> Option<&'a PrefixConfig> {
+    config.prefixes.get(&typed_name(verb)?)
 }
 
 pub fn shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
@@ -103,16 +102,14 @@ pub fn shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
 
 pub fn prefix_settings(current: &OsStr) -> Vec<CompletionCandidate> {
     let config = Config::load().unwrap_or_default();
-    let name = typed_name("set");
-    let proton = name
-        .as_deref()
-        .and_then(|n| prefix::proton(&config, n))
+    let prefix = typed_prefix(&config, "set");
+    let proton = prefix
+        .and_then(|p| p.proton.as_deref())
         .unwrap_or(proton::DEFAULT);
-    let env = typed_prefix_env(&config, "set");
     complete(
         current,
         &["proton=", "env."],
-        env_candidates(env, proton),
+        env_candidates(prefix.map(|p| &p.env), proton),
         |key| match key {
             "proton" => proton::list().unwrap_or_default(),
             _ => Vec::new(),
@@ -128,18 +125,16 @@ fn complete_unset(
     let Some(current) = current.to_str() else {
         return Vec::new();
     };
-    let candidates: Vec<String> = match current.strip_prefix("env.") {
-        Some(_) => env
-            .into_iter()
-            .flatten()
-            .map(|(var, _)| format!("env.{var}"))
-            .collect(),
-        None => keys
-            .iter()
+    let candidates: Vec<String> = if current.starts_with("env.") {
+        env.into_iter()
+            .flat_map(|env| env.keys().map(|var| format!("env.{var}")))
+            .collect()
+    } else {
+        keys.iter()
             .copied()
             .chain(["env."])
             .map(str::to_owned)
-            .collect(),
+            .collect()
     };
     candidates
         .into_iter()
@@ -156,6 +151,6 @@ pub fn shortcut_unset_keys(current: &OsStr) -> Vec<CompletionCandidate> {
 
 pub fn prefix_unset_keys(current: &OsStr) -> Vec<CompletionCandidate> {
     let config = Config::load().unwrap_or_default();
-    let env = typed_prefix_env(&config, "unset");
+    let env = typed_prefix(&config, "unset").map(|p| &p.env);
     complete_unset(current, &["proton"], env)
 }

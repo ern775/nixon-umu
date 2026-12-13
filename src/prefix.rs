@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use clap_complete::CompletionCandidate;
 
 use crate::config::{Config, paths};
-use crate::env::{self, EnvVar, PrefixConfig};
+use crate::env::{self, PrefixConfig};
 use crate::options::{self, Selection};
 use crate::proton;
 use crate::setting::{self, Setting};
@@ -33,22 +33,17 @@ pub fn proton<'a>(config: &'a Config, name: &str) -> Option<&'a str> {
     config.prefixes.get(name)?.proton.as_deref()
 }
 
-fn assign(prefix: &mut PrefixConfig, setting: Setting) -> Result<()> {
-    let Setting { key, value } = setting;
-    match key.as_str() {
-        "proton" => {
-            if !proton::list()?.contains(&value) {
-                bail!("unknown proton {value:?}");
-            }
-            prefix.proton = Some(value);
+fn assign(prefix: &mut PrefixConfig, Setting { key, value }: Setting) -> Result<()> {
+    if key == "proton" {
+        if !proton::list()?.contains(&value) {
+            bail!("unknown proton {value:?}");
         }
-        _ => match key.strip_prefix("env.") {
-            Some(var) => {
-                let var = EnvVar::new(var, value)?;
-                prefix.env.insert(var.key, var.value);
-            }
-            None => bail!("unknown key {key:?} (proton, env.KEY)"),
-        },
+        prefix.proton = Some(value);
+    } else if let Some(var) = key.strip_prefix("env.") {
+        env::check(var, &value)?;
+        prefix.env.insert(var.to_owned(), value);
+    } else {
+        bail!("unknown key {key:?} (proton, env.KEY)");
     }
     Ok(())
 }
@@ -84,12 +79,12 @@ pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
     ensure_known(config, name)?;
     let prefix = config.prefixes.entry(name.to_owned()).or_default();
     for key in keys {
-        match key.as_str() {
-            "proton" => prefix.proton = None,
-            _ => match key.strip_prefix("env.") {
-                Some(var) => env::unset(&mut prefix.env, var),
-                None => bail!("can't unset {key:?} (proton, env.KEY)"),
-            },
+        if key == "proton" {
+            prefix.proton = None;
+        } else if let Some(var) = key.strip_prefix("env.") {
+            env::unset(&mut prefix.env, var);
+        } else {
+            bail!("can't unset {key:?} (proton, env.KEY)");
         }
     }
     config.prefixes.retain(|_, p| !p.is_empty());
@@ -135,19 +130,7 @@ pub fn show(config: &Config, name: &str) -> Result<()> {
 }
 
 pub fn list() -> Result<Vec<String>> {
-    let dir = paths::prefixes_dir()?;
-    if !dir.exists() {
-        return Ok(Vec::new());
-    }
-    let mut names = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            names.push(entry.file_name().to_string_lossy().into_owned());
-        }
-    }
-    names.sort();
-    Ok(names)
+    paths::subdirs(&paths::prefixes_dir()?)
 }
 
 pub fn all() -> Vec<String> {
