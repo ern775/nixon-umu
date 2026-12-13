@@ -26,7 +26,15 @@ impl Config {
             return Ok(Self::default());
         }
         let text = fs::read_to_string(&path)?;
-        toml::from_str(&text).with_context(|| format!("couldn't parse {}", path.display()))
+        let mut config: Self =
+            toml::from_str(&text).with_context(|| format!("couldn't parse {}", path.display()))?;
+        config.sort();
+        Ok(config)
+    }
+
+    pub fn sort(&mut self) {
+        self.shortcuts
+            .sort_by_cached_key(|s| (s.name.to_lowercase(), s.name.clone()));
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -47,7 +55,8 @@ impl Config {
         Ok(())
     }
 
-    pub fn save(&self) -> Result<()> {
+    pub fn save(&mut self) -> Result<()> {
+        self.sort();
         fs::create_dir_all(paths::config_dir()?)?;
         fs::write(paths::config_file()?, toml::to_string_pretty(self)?)?;
         Ok(())

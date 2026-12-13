@@ -45,8 +45,7 @@
             umu-launcher
           ];
           shellHook = ''
-            export PATH="./target/debug:$PATH"
-            source <(COMPLETE=zsh nixon-umu)
+            export PATH="$PWD/target/debug:$PATH"
           '';
         };
 
