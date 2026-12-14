@@ -10,6 +10,8 @@ use crate::options::{self, Selection};
 use crate::proton;
 use crate::setting::{self, Setting};
 
+pub const DEFAULT: &str = "umu-default";
+
 fn updated(name: &str) -> String {
     format!("updated prefix {name:?}")
 }
@@ -21,14 +23,10 @@ pub fn check_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn prefixes_dir(config: &Config) -> Result<&Path> {
+pub fn prefixes_dir(config: &Config) -> Result<PathBuf> {
     match &config.prefix_dir {
-        Some(dir) => Ok(dir),
-        None => bail!(
-            "prefix directory isn't configured, choose one with `nixon-umu prefix dir <PATH>` \
-             or use the default ({}) with `nixon-umu prefix dir --default`",
-            paths::default_prefixes_dir()?.display()
-        ),
+        Some(dir) => Ok(dir.clone()),
+        None => paths::default_prefixes_dir(),
     }
 }
 
@@ -39,21 +37,15 @@ pub fn prefix_path(config: &Config, name: &str) -> Result<PathBuf> {
 
 pub fn set_dir(config: &mut Config, path: Option<PathBuf>) -> Result<()> {
     let Some(path) = path else {
-        match &config.prefix_dir {
-            Some(dir) => println!("{}", dir.display()),
-            None => prefixes_dir(config).map(drop)?,
-        }
+        println!("{}", prefixes_dir(config)?.display());
         return Ok(());
     };
     let dir = std::path::absolute(paths::expand_home(&path)?)?;
     if dir.exists() && !dir.is_dir() {
         bail!("{} isn't a directory", dir.display());
     }
-    let moved_from = config
-        .prefix_dir
-        .as_ref()
-        .filter(|old| **old != dir && !paths::subdirs(old).unwrap_or_default().is_empty());
-    if let Some(old) = moved_from {
+    let old = prefixes_dir(config)?;
+    if old != dir && !paths::subdirs(&old)?.is_empty() {
         eprintln!("existing prefixes in {} are not moved", old.display());
     }
     let message = format!("prefix directory set to {}", dir.display());
@@ -63,6 +55,37 @@ pub fn set_dir(config: &mut Config, path: Option<PathBuf>) -> Result<()> {
 
 pub fn ensure_dir(path: &Path) -> Result<()> {
     fs::create_dir_all(path).with_context(|| format!("couldn't create {}", path.display()))
+}
+
+fn create_auto(path: &Path) -> Result<()> {
+    if !path.exists() {
+        ensure_dir(path)?;
+        println!("created {} automatically", path.display());
+    }
+    Ok(())
+}
+
+pub fn ensure_auto(config: &Config, name: &str) -> Result<()> {
+    let path = prefix_path(config, name)?;
+    create_auto(&prefixes_dir(config)?)?;
+    create_auto(&path)
+}
+
+pub fn set_default(config: &mut Config, name: Option<String>, reset: bool) -> Result<()> {
+    let value = match (name, reset) {
+        (Some(name), _) => {
+            check_name(&name)?;
+            Some(name)
+        }
+        (None, true) => None,
+        (None, false) => {
+            println!("{}", config.default_prefix());
+            return Ok(());
+        }
+    };
+    config.default_prefix = value;
+    let message = format!("default prefix set to {}", config.default_prefix());
+    config.save_with(message)
 }
 
 fn ensure_known(config: &Config, name: &str) -> Result<PathBuf> {
@@ -174,7 +197,7 @@ pub fn show(config: &Config, name: &str) -> Result<()> {
 }
 
 pub fn list(config: &Config) -> Result<Vec<String>> {
-    paths::subdirs(prefixes_dir(config)?)
+    paths::subdirs(&prefixes_dir(config)?)
 }
 
 pub fn all() -> Vec<String> {

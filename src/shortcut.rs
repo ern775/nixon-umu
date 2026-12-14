@@ -93,6 +93,58 @@ pub fn run(config: &Config, name: &str, extra_args: &[String], dry_run: bool) ->
     )
 }
 
+pub fn quick_run(
+    config: &Config,
+    exe: &Path,
+    settings: Vec<Setting>,
+    extra_args: &[String],
+    dry_run: bool,
+) -> Result<()> {
+    let exe = canonical(exe)?;
+    let mut prefix_name = None;
+    let mut proton_name = None;
+    for Setting { key, value } in settings {
+        match key.as_str() {
+            "prefix" => {
+                prefix::check_name(&value)?;
+                prefix_name = Some(value);
+            }
+            "proton" => {
+                if !proton::list()?.contains(&value) {
+                    bail!("unknown proton {value:?}");
+                }
+                proton_name = Some(value);
+            }
+            _ => bail!("unknown key {key:?} (prefix, proton)"),
+        }
+    }
+    let shortcut = Shortcut {
+        name: exe.display().to_string(),
+        exe,
+        prefix: prefix_name.unwrap_or_else(|| config.default_prefix().to_owned()),
+        game_id: umu::DEFAULT.to_owned(),
+        args: Vec::new(),
+        options: OptionMap::new(),
+        env: EnvMap::new(),
+    };
+    let proton = proton_name
+        .as_deref()
+        .or_else(|| prefix::proton(config, &shortcut.prefix))
+        .unwrap_or(config.default_proton());
+    let prefix = prefix::prefix_path(config, &shortcut.prefix)?;
+    if !dry_run {
+        prefix::ensure_auto(config, &shortcut.prefix)?;
+    }
+    runner::run(
+        &shortcut,
+        &prefix,
+        proton,
+        &env::resolve(config, &shortcut),
+        extra_args,
+        dry_run,
+    )
+}
+
 pub fn pick(config: &Config) -> Result<()> {
     if config.shortcuts.is_empty() {
         println!("no shortcuts yet, add one with `nixon shortcut add`");
@@ -184,7 +236,7 @@ pub fn add(
     let mut shortcut = Shortcut {
         name,
         exe: PathBuf::new(),
-        prefix: "umu-default".to_owned(),
+        prefix: prefix::DEFAULT.to_owned(),
         game_id: umu::DEFAULT.to_owned(),
         args,
         options: OptionMap::new(),
@@ -201,6 +253,7 @@ pub fn add(
             Err(e) => eprintln!("warning: {e:#}, using {}", umu::DEFAULT),
         }
     }
+    prefix::ensure_auto(config, prefix::DEFAULT)?;
     config.shortcuts.push(shortcut);
     config.save_with(message)
 }

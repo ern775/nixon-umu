@@ -44,6 +44,18 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// Quick-run an exe
+    Exec {
+        #[arg(value_hint = ValueHint::FilePath)]
+        exe: PathBuf,
+        /// prefix or proton
+        #[arg(value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::exec_settings))]
+        settings: Vec<Setting>,
+        #[arg(short = 'n', long)]
+        dry_run: bool,
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
     /// Edit the config file in $EDITOR
     Edit,
     /// Manage shortcuts
@@ -191,6 +203,14 @@ enum PrefixCmd {
         #[arg(add = ArgValueCandidates::new(prefix::names))]
         name: String,
     },
+    /// Show or set the prefix used when quick-running an exe
+    Default {
+        #[arg(add = ArgValueCandidates::new(prefix::names))]
+        name: Option<String>,
+        /// Go back to umu-default
+        #[arg(long, conflicts_with = "name")]
+        reset: bool,
+    },
     /// Show or set the directory prefixes are stored in
     Dir {
         /// New prefix directory
@@ -206,6 +226,14 @@ enum PrefixCmd {
 
 #[derive(Subcommand)]
 enum ProtonCmd {
+    /// Show or set the proton used when quick-running an exe
+    Default {
+        #[arg(add = ArgValueCandidates::new(proton::names))]
+        name: Option<String>,
+        /// Go back to GE-Proton
+        #[arg(long, conflicts_with = "name")]
+        reset: bool,
+    },
     /// List protons
     List,
 }
@@ -233,12 +261,12 @@ fn is_command(name: &str) -> bool {
 
 fn args() -> Vec<OsString> {
     let mut args: Vec<OsString> = std::env::args_os().collect();
-    let implicit_run = args
+    let implicit_exec = args
         .get(1)
         .and_then(|a| a.to_str())
         .is_some_and(|a| !a.starts_with('-') && !is_command(a));
-    if implicit_run {
-        args.insert(1, "run".into());
+    if implicit_exec {
+        args.insert(1, "exec".into());
     }
     args
 }
@@ -293,6 +321,12 @@ fn run(command: Option<Cmd>) -> Result<()> {
             dry_run,
             args,
         }) => shortcut::run(&config, &name, &args, dry_run),
+        Some(Cmd::Exec {
+            exe,
+            settings,
+            dry_run,
+            args,
+        }) => shortcut::quick_run(&config, &exe, settings, &args, dry_run),
         Some(Cmd::Edit) => edit::run(),
         Some(Cmd::Shortcut(cmd)) => match cmd {
             ShortcutCmd::Add {
@@ -332,6 +366,7 @@ fn run(command: Option<Cmd>) -> Result<()> {
             PrefixCmd::Use { name, options } => prefix::use_options(&mut config, &name, options),
             PrefixCmd::Drop { name, options } => prefix::drop_options(&mut config, &name, options),
             PrefixCmd::Show { name } => prefix::show(&config, &name),
+            PrefixCmd::Default { name, reset } => prefix::set_default(&mut config, name, reset),
             PrefixCmd::Dir { path, default } => {
                 let path = match (default, path) {
                     (true, None) => Some(config::paths::default_prefixes_dir()?),
@@ -350,6 +385,9 @@ fn run(command: Option<Cmd>) -> Result<()> {
         Some(Cmd::Option(OptionCmd::List)) => {
             options::list();
             Ok(())
+        }
+        Some(Cmd::Proton(ProtonCmd::Default { name, reset })) => {
+            proton::set_default(&mut config, name, reset)
         }
         Some(Cmd::Proton(ProtonCmd::List)) => {
             for name in proton::list()? {

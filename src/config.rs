@@ -11,12 +11,17 @@ use serde::{Deserialize, Serialize};
 use crate::env::PrefixConfig;
 use crate::options;
 use crate::prefix;
+use crate::proton;
 use crate::shortcut::Shortcut;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix_dir: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_proton: Option<String>,
     #[serde(default, rename = "shortcut")]
     pub shortcuts: Vec<Shortcut>,
     #[serde(default, rename = "prefix", skip_serializing_if = "BTreeMap::is_empty")]
@@ -35,6 +40,14 @@ impl Config {
             toml::from_str(&text).with_context(|| format!("couldn't parse {}", path.display()))?;
         config.sort();
         Ok(config)
+    }
+
+    pub fn default_prefix(&self) -> &str {
+        self.default_prefix.as_deref().unwrap_or(prefix::DEFAULT)
+    }
+
+    pub fn default_proton(&self) -> &str {
+        self.default_proton.as_deref().unwrap_or(proton::DEFAULT)
     }
 
     pub fn sort(&mut self) {

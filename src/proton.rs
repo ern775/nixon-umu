@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use clap_complete::CompletionCandidate;
 
-use crate::config::paths;
+use crate::config::{Config, paths};
 
 pub const DEFAULT: &str = "GE-Proton";
 
@@ -23,6 +24,33 @@ const ENV_PREFIXES: &[&str] = &[
 
 pub fn list() -> Result<Vec<String>> {
     paths::subdirs(&paths::protons_dir()?)
+}
+
+pub fn names() -> Vec<CompletionCandidate> {
+    list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
+pub fn set_default(config: &mut Config, name: Option<String>, reset: bool) -> Result<()> {
+    let value = match (name, reset) {
+        (Some(name), _) => {
+            if !list()?.contains(&name) {
+                bail!("unknown proton {name:?}");
+            }
+            Some(name)
+        }
+        (None, true) => None,
+        (None, false) => {
+            println!("{}", config.default_proton());
+            return Ok(());
+        }
+    };
+    config.default_proton = value;
+    let message = format!("default proton set to {}", config.default_proton());
+    config.save_with(message)
 }
 
 fn is_env_name(token: &str) -> bool {

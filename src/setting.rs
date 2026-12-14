@@ -117,6 +117,19 @@ pub fn prefix_settings(current: &OsStr) -> Vec<CompletionCandidate> {
     )
 }
 
+pub fn exec_settings(current: &OsStr) -> Vec<CompletionCandidate> {
+    complete(
+        current,
+        &["prefix=", "proton="],
+        BTreeSet::new(),
+        |key| match key {
+            "prefix" => prefix::all(),
+            "proton" => proton::list().unwrap_or_default(),
+            _ => Vec::new(),
+        },
+    )
+}
+
 fn complete_unset(
     current: &OsStr,
     keys: &[&str],
