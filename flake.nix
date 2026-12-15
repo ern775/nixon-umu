@@ -15,6 +15,7 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         config = fromTOML (builtins.readFile ./Cargo.toml);
+        pname = config.package.name;
       in
       {
         devShells.default = pkgs.mkShell {
@@ -34,11 +35,22 @@
         };
 
         packages.default = pkgs.rustPlatform.buildRustPackage {
-          pname = config.package.name;
+          inherit pname;
           version = config.package.version;
 
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
+
+          nativeBuildInputs = [ pkgs.installShellFiles ];
+
+          postInstall = pkgs.lib.optionalString (pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
+            installShellCompletion --cmd ${pname} \
+              --bash <(COMPLETE=bash $out/bin/${pname}) \
+              --fish <(COMPLETE=fish $out/bin/${pname}) \
+              --zsh <(COMPLETE=zsh $out/bin/${pname})
+          '';
+
+          meta.mainProgram = pname;
 
           doCheck = false;
         };
