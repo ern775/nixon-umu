@@ -9,13 +9,16 @@ use crate::config::{Config, paths};
 
 pub fn run() -> Result<()> {
     let path = paths::config_file()?;
+    if !path.exists() {
+        Config::load()?;
+    }
     let original = if path.exists() {
         fs::read_to_string(&path)?
     } else {
         String::new()
     };
     fs::create_dir_all(paths::config_dir()?)?;
-    let tmp = path.with_file_name("config.edit.toml");
+    let tmp = path.with_file_name("config.edit.nix");
     fs::write(&tmp, &original)?;
 
     let edited = edit(&tmp, &original);
@@ -51,7 +54,7 @@ fn edit(tmp: &Path, original: &str) -> Result<Option<String>> {
 }
 
 fn check(text: &str) -> Result<()> {
-    toml::from_str::<Config>(text)?.validate()
+    Config::parse(text)?.validate()
 }
 
 fn open_editor(path: &Path) -> Result<()> {

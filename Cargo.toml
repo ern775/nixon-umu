@@ -13,3 +13,6 @@ serde = { version = "1", features = ["derive"] }
 shlex = "2.0.1"
 toml = "0.9"
 csv = "1"
+rnix = "0.15.1"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+rowan = "0.17"

@@ -44,12 +44,12 @@ pub fn set_default(config: &mut Config, name: Option<String>, reset: bool) -> Re
         }
         (None, true) => None,
         (None, false) => {
-            println!("{}", config.default_proton());
+            println!("{}", config.quick_run_proton());
             return Ok(());
         }
     };
-    config.default_proton = value;
-    let message = format!("default proton set to {}", config.default_proton());
+    config.quick_run_proton = value;
+    let message = format!("quick-run proton set to {}", config.quick_run_proton());
     config.save_with(message)
 }
 

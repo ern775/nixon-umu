@@ -79,12 +79,12 @@ pub fn set_default(config: &mut Config, name: Option<String>, reset: bool) -> Re
         }
         (None, true) => None,
         (None, false) => {
-            println!("{}", config.default_prefix());
+            println!("{}", config.quick_run_prefix());
             return Ok(());
         }
     };
-    config.default_prefix = value;
-    let message = format!("default prefix set to {}", config.default_prefix());
+    config.quick_run_prefix = value;
+    let message = format!("quick-run prefix set to {}", config.quick_run_prefix());
     config.save_with(message)
 }
 

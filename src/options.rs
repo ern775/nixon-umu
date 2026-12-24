@@ -12,6 +12,46 @@ pub type OptionMap = BTreeMap<String, String>;
 const ON: &str = "on";
 const OFF: &str = "off";
 
+pub mod flags {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::{OFF, ON, OptionMap};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Flag(bool),
+        Value(String),
+    }
+
+    pub fn serialize<S: Serializer>(options: &OptionMap, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(options.iter().map(|(name, value)| {
+            let stored = match value.as_str() {
+                ON => Stored::Flag(true),
+                OFF => Stored::Flag(false),
+                _ => Stored::Value(value.clone()),
+            };
+            (name, stored)
+        }))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OptionMap, D::Error> {
+        Ok(BTreeMap::<String, Stored>::deserialize(deserializer)?
+            .into_iter()
+            .map(|(name, stored)| {
+                let value = match stored {
+                    Stored::Flag(true) => ON.to_owned(),
+                    Stored::Flag(false) => OFF.to_owned(),
+                    Stored::Value(value) => value,
+                };
+                (name, value)
+            })
+            .collect())
+    }
+}
+
 pub enum Kind {
     Flag,
     Choice(&'static [&'static str]),
@@ -140,7 +180,11 @@ pub fn env_vars(name: &str, value: &str) -> Vec<(String, String)> {
     if value == OFF {
         return Vec::new();
     }
-    let value = if matches!(def.kind, Kind::Flag) { "1" } else { value };
+    let value = if matches!(def.kind, Kind::Flag) {
+        "1"
+    } else {
+        value
+    };
     def.vars
         .iter()
         .map(|var| (var.to_string(), value.to_owned()))

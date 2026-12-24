@@ -11,6 +11,10 @@ pub fn config_dir() -> Result<PathBuf> {
 }
 
 pub fn config_file() -> Result<PathBuf> {
+    Ok(config_dir()?.join("config.nix"))
+}
+
+pub fn legacy_config_file() -> Result<PathBuf> {
     Ok(config_dir()?.join("config.toml"))
 }
 

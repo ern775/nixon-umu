@@ -12,12 +12,16 @@ pub type Resolved = BTreeMap<String, (String, Origin)>;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct PrefixConfig {
-    #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
-    pub env: EnvMap,
-    #[serde(default, skip_serializing_if = "OptionMap::is_empty")]
-    pub options: OptionMap,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proton: Option<String>,
+    #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
+    pub env: EnvMap,
+    #[serde(
+        default,
+        with = "options::flags",
+        skip_serializing_if = "OptionMap::is_empty"
+    )]
+    pub options: OptionMap,
 }
 
 impl PrefixConfig {

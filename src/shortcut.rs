@@ -14,16 +14,42 @@ use crate::{prefix, proton, runner, umu};
 
 #[derive(Serialize, Deserialize)]
 pub struct Shortcut {
+    #[serde(skip)]
     pub name: String,
     pub exe: PathBuf,
+    #[serde(default = "default_prefix", skip_serializing_if = "is_default_prefix")]
     pub prefix: String,
+    #[serde(
+        default = "default_game_id",
+        skip_serializing_if = "is_default_game_id"
+    )]
     pub game_id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
-    #[serde(default, skip_serializing_if = "OptionMap::is_empty")]
+    #[serde(
+        default,
+        with = "options::flags",
+        skip_serializing_if = "OptionMap::is_empty"
+    )]
     pub options: OptionMap,
     #[serde(default, skip_serializing_if = "EnvMap::is_empty")]
     pub env: EnvMap,
+}
+
+fn default_prefix() -> String {
+    prefix::DEFAULT.to_owned()
+}
+
+fn is_default_prefix(name: &str) -> bool {
+    name == prefix::DEFAULT
+}
+
+fn default_game_id() -> String {
+    umu::DEFAULT.to_owned()
+}
+
+fn is_default_game_id(id: &str) -> bool {
+    id == umu::DEFAULT
 }
 
 fn updated(name: &str) -> String {
@@ -121,7 +147,7 @@ pub fn quick_run(
     let shortcut = Shortcut {
         name: exe.display().to_string(),
         exe,
-        prefix: prefix_name.unwrap_or_else(|| config.default_prefix().to_owned()),
+        prefix: prefix_name.unwrap_or_else(|| config.quick_run_prefix().to_owned()),
         game_id: umu::DEFAULT.to_owned(),
         args: Vec::new(),
         options: OptionMap::new(),
@@ -130,7 +156,7 @@ pub fn quick_run(
     let proton = proton_name
         .as_deref()
         .or_else(|| prefix::proton(config, &shortcut.prefix))
-        .unwrap_or(config.default_proton());
+        .unwrap_or(config.quick_run_proton());
     let prefix = prefix::prefix_path(config, &shortcut.prefix)?;
     if !dry_run {
         prefix::ensure_auto(config, &shortcut.prefix)?;
