@@ -5,6 +5,8 @@ use std::str::FromStr;
 use anyhow::{Error, Result, bail};
 use clap_complete::CompletionCandidate;
 
+use crate::completion;
+
 pub type OptionMap = BTreeMap<String, String>;
 
 const ON: &str = "on";
@@ -156,6 +158,13 @@ pub fn list() {
     }
 }
 
+fn is_typed(name: &str) -> bool {
+    completion::words()
+        .0
+        .iter()
+        .any(|word| word.split('=').next() == Some(name))
+}
+
 pub fn selectable(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(current) = current.to_str() else {
         return Vec::new();
@@ -163,7 +172,7 @@ pub fn selectable(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some((name, partial)) = current.split_once('=') else {
         return CATALOG
             .iter()
-            .filter(|def| def.name.starts_with(current))
+            .filter(|def| def.name.starts_with(current) && !is_typed(def.name))
             .map(|def| {
                 let name = match def.kind {
                     Kind::Flag => def.name.to_owned(),
@@ -186,11 +195,13 @@ pub fn selectable(current: &OsStr) -> Vec<CompletionCandidate> {
 }
 
 pub fn deselectable(current: Option<&OptionMap>) -> Vec<CompletionCandidate> {
-    match current {
-        Some(options) => options.keys().map(CompletionCandidate::new).collect(),
-        None => CATALOG
-            .iter()
-            .map(|def| CompletionCandidate::new(def.name))
-            .collect(),
-    }
+    let names: Vec<&str> = match current {
+        Some(options) => options.keys().map(String::as_str).collect(),
+        None => CATALOG.iter().map(|def| def.name).collect(),
+    };
+    names
+        .into_iter()
+        .filter(|name| !is_typed(name))
+        .map(|name| CompletionCandidate::new(name.to_owned()))
+        .collect()
 }

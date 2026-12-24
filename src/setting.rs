@@ -4,7 +4,9 @@ use std::str::FromStr;
 
 use anyhow::{Error, Result, bail};
 use clap_complete::CompletionCandidate;
+use clap_complete::engine::{PathCompleter, ValueCompleter};
 
+use crate::completion;
 use crate::config::Config;
 use crate::env::{EnvMap, PrefixConfig};
 use crate::shortcut::Shortcut;
@@ -54,15 +56,19 @@ fn complete(
         None if current.starts_with("env.") => env
             .into_iter()
             .map(|var| format!("env.{var}="))
-            .filter(|c| c.starts_with(current))
+            .filter(|c| c.starts_with(current) && !is_set(c))
             .map(CompletionCandidate::new)
             .collect(),
         None => keys
             .iter()
-            .filter(|k| k.starts_with(current))
+            .filter(|k| k.starts_with(current) && !is_set(k))
             .map(|k| CompletionCandidate::new(*k))
             .collect(),
     }
+}
+
+fn is_set(key: &str) -> bool {
+    key.ends_with('=') && completion::words().0.iter().any(|w| w.starts_with(key))
 }
 
 pub fn typed_name(verb: &str) -> Option<String> {
@@ -84,6 +90,13 @@ fn typed_prefix<'a>(config: &'a Config, verb: &str) -> Option<&'a PrefixConfig> 
 }
 
 pub fn shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
+    if let Some(path) = current.to_str().and_then(|c| c.strip_prefix("exe=")) {
+        return PathCompleter::file()
+            .complete(path.as_ref())
+            .into_iter()
+            .map(|candidate| candidate.add_prefix("exe="))
+            .collect();
+    }
     let config = Config::load().unwrap_or_default();
     let shortcut = typed_shortcut(&config, "set");
     let proton = shortcut
@@ -98,6 +111,22 @@ pub fn shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
             _ => Vec::new(),
         },
     )
+}
+
+fn with_name(current: &OsStr, mut rest: Vec<CompletionCandidate>) -> Vec<CompletionCandidate> {
+    let typed = current.to_str().unwrap_or_default();
+    if "name=".starts_with(typed) && !is_set("name=") {
+        rest.insert(0, CompletionCandidate::new("name="));
+    }
+    rest
+}
+
+pub fn new_shortcut_settings(current: &OsStr) -> Vec<CompletionCandidate> {
+    with_name(current, shortcut_settings(current))
+}
+
+pub fn new_prefix_settings(current: &OsStr) -> Vec<CompletionCandidate> {
+    with_name(current, prefix_settings(current))
 }
 
 pub fn prefix_settings(current: &OsStr) -> Vec<CompletionCandidate> {
@@ -151,7 +180,7 @@ fn complete_unset(
     };
     candidates
         .into_iter()
-        .filter(|c| c.starts_with(current))
+        .filter(|c| c.starts_with(current) && (c == "env." || !completion::words().0.contains(c)))
         .map(CompletionCandidate::new)
         .collect()
 }

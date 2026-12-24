@@ -16,11 +16,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Result, bail};
-use clap::{ArgAction, Command, CommandFactory, Parser, Subcommand, ValueHint};
+use clap::{CommandFactory, Parser, Subcommand, ValueHint};
 use clap_complete::env::{Bash, Elvish, Fish, Powershell, Shells};
 use clap_complete::{ArgValueCandidates, ArgValueCompleter, CompleteEnv};
 
-use completion::NixonZsh;
+use completion::FixedZsh;
 
 use config::Config;
 use options::Selection;
@@ -76,9 +76,8 @@ enum Cmd {
 enum ShortcutCmd {
     /// Add a shortcut
     Add {
-        name: String,
-        /// exe (required), prefix, game-id, args or env.KEY
-        #[arg(required = true, value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::shortcut_settings))]
+        /// name and exe (required), prefix, game-id, args or env.KEY
+        #[arg(required = true, value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::new_shortcut_settings))]
         settings: Vec<Setting>,
         #[arg(last = true)]
         args: Vec<String>,
@@ -163,9 +162,8 @@ enum GameIdCmd {
 enum PrefixCmd {
     /// Create a prefix
     Add {
-        name: String,
-        /// proton or env.KEY
-        #[arg(value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::prefix_settings))]
+        /// name (required), proton or env.KEY
+        #[arg(required = true, value_name = "KEY=VALUE", add = ArgValueCompleter::new(setting::new_prefix_settings))]
         settings: Vec<Setting>,
     },
     /// Change prefix settings
@@ -245,8 +243,8 @@ enum OptionCmd {
 }
 
 fn main() -> ExitCode {
-    CompleteEnv::with_factory(completion_command)
-        .shells(Shells(&[&Bash, &Elvish, &Fish, &Powershell, &NixonZsh]))
+    CompleteEnv::with_factory(|| completion::without_used_flags(&Cli::command()))
+        .shells(Shells(&[&Bash, &Elvish, &Fish, &Powershell, &FixedZsh]))
         .complete();
     if let Err(e) = run(Cli::parse_from(args()).command) {
         eprintln!("error: {e:#}");
@@ -278,31 +276,16 @@ fn check_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn completion_command() -> Command {
-    let cmd = Cli::command();
-    let wants_flag = std::env::args_os()
-        .last()
-        .is_some_and(|a| a.as_encoded_bytes().starts_with(b"-"));
-    if wants_flag { cmd } else { without_flags(&cmd) }
-}
-
-fn without_flags(cmd: &Command) -> Command {
-    let is_switch = |a: &&clap::Arg| {
-        matches!(
-            a.get_action(),
-            ArgAction::SetTrue | ArgAction::Help | ArgAction::Version
-        )
-    };
-    let mut out = Command::new(cmd.get_name().to_owned())
-        .disable_help_flag(true)
-        .disable_version_flag(true)
-        .disable_help_subcommand(true)
-        .args(cmd.get_arguments().filter(|a| !is_switch(a)).cloned())
-        .subcommands(cmd.get_subcommands().map(without_flags));
-    if let Some(about) = cmd.get_about() {
-        out = out.about(about.clone());
+fn take_name(settings: &mut Vec<Setting>) -> Result<String> {
+    let (mut names, rest): (Vec<_>, Vec<_>) = std::mem::take(settings)
+        .into_iter()
+        .partition(|s| s.key == "name");
+    *settings = rest;
+    match (names.pop(), names.is_empty()) {
+        (Some(name), true) => Ok(name.value),
+        (None, _) => bail!("missing name=NAME"),
+        _ => bail!("name= was given more than once"),
     }
-    out
 }
 
 fn run(command: Option<Cmd>) -> Result<()> {
@@ -329,11 +312,8 @@ fn run(command: Option<Cmd>) -> Result<()> {
         }) => shortcut::quick_run(&config, &exe, settings, &args, dry_run),
         Some(Cmd::Edit) => edit::run(),
         Some(Cmd::Shortcut(cmd)) => match cmd {
-            ShortcutCmd::Add {
-                name,
-                settings,
-                args,
-            } => {
+            ShortcutCmd::Add { mut settings, args } => {
+                let name = take_name(&mut settings)?;
                 check_name(&name)?;
                 shortcut::add(&mut config, name, settings, args)
             }
@@ -360,7 +340,10 @@ fn run(command: Option<Cmd>) -> Result<()> {
             }
         },
         Some(Cmd::Prefix(cmd)) => match cmd {
-            PrefixCmd::Add { name, settings } => prefix::add(&mut config, &name, settings),
+            PrefixCmd::Add { mut settings } => {
+                let name = take_name(&mut settings)?;
+                prefix::add(&mut config, &name, settings)
+            }
             PrefixCmd::Set { name, settings } => prefix::set(&mut config, &name, settings),
             PrefixCmd::Unset { name, keys } => prefix::unset(&mut config, &name, keys),
             PrefixCmd::Use { name, options } => prefix::use_options(&mut config, &name, options),
