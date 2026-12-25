@@ -65,6 +65,7 @@
           '';
 
           meta.mainProgram = pname;
+          meta.license = pkgs.lib.licenses.gpl3Plus;
 
           doCheck = false;
         };
