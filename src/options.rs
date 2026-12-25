@@ -123,7 +123,7 @@ impl FromStr for Selection {
             None => (s, None),
         };
         if name.is_empty() {
-            bail!("expected OPTION or OPTION=VALUE, got {s:?}");
+            bail!("expected <option> or <option>=<value>, got {s:?}");
         }
         Ok(Self {
             name: name.to_owned(),
@@ -141,14 +141,14 @@ fn stored_value(def: &OptionDef, value: Option<&str>) -> Result<String> {
         (Kind::Choice(allowed), Some(v)) if allowed.contains(&v) => Ok(v.to_owned()),
         (Kind::Choice(allowed), _) => bail!("{name} takes one of: {}", allowed.join(", ")),
         (Kind::Free, Some(v)) => Ok(v.to_owned()),
-        (Kind::Free, None) => bail!("{name} needs a value, like {name}=VALUE"),
+        (Kind::Free, None) => bail!("{name} needs a value, like {name}=<value>"),
     }
 }
 
 pub fn select(options: &mut OptionMap, selections: Vec<Selection>) -> Result<()> {
     for Selection { name, value } in selections {
         let Some(def) = find(&name) else {
-            bail!("unknown option {name:?} (see `nixon option list`)");
+            bail!("unknown option {name:?} (see `nixon-umu option list`)");
         };
         options.insert(name, stored_value(def, value.as_deref())?);
     }
@@ -196,7 +196,7 @@ pub fn list() {
         let name = match &def.kind {
             Kind::Flag => def.name.to_owned(),
             Kind::Choice(allowed) => format!("{}={}", def.name, allowed.join("|")),
-            Kind::Free => format!("{}=VALUE", def.name),
+            Kind::Free => format!("{}=<value>", def.name),
         };
         println!("{name}\t{}\t{}", def.vars.join(","), def.about);
     }

@@ -12,6 +12,10 @@ use crate::setting::{self, Setting};
 
 pub const DEFAULT: &str = "umu-default";
 
+pub const NONE: &str = "no prefixes yet
+  create one: nixon-umu prefix add name=<name>
+  or run an exe to set up umu-default: nixon-umu <path-to-exe>";
+
 fn updated(name: &str) -> String {
     format!("updated prefix {name:?}")
 }
@@ -91,7 +95,10 @@ pub fn set_default(config: &mut Config, name: Option<String>, reset: bool) -> Re
 fn ensure_known(config: &Config, name: &str) -> Result<PathBuf> {
     let path = prefix_path(config, name)?;
     if !path.exists() && !config.prefixes.contains_key(name) {
-        bail!("unknown prefix {name:?}");
+        if config.prefixes.is_empty() && list(config)?.is_empty() {
+            bail!(NONE);
+        }
+        bail!("unknown prefix {name:?}, see `nixon-umu prefix list`");
     }
     Ok(path)
 }
@@ -102,15 +109,13 @@ pub fn proton<'a>(config: &'a Config, name: &str) -> Option<&'a str> {
 
 fn assign(prefix: &mut PrefixConfig, Setting { key, value }: Setting) -> Result<()> {
     if key == "proton" {
-        if !proton::list()?.contains(&value) {
-            bail!("unknown proton {value:?}");
-        }
+        proton::check_installed(&value)?;
         prefix.proton = Some(value);
     } else if let Some(var) = key.strip_prefix("env.") {
         env::check(var, &value)?;
         prefix.env.insert(var.to_owned(), value);
     } else {
-        bail!("unknown key {key:?} (proton, env.KEY)");
+        bail!("unknown key {key:?} (proton, env.<key>)");
     }
     Ok(())
 }
@@ -151,7 +156,7 @@ pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
         } else if let Some(var) = key.strip_prefix("env.") {
             env::unset(&mut prefix.env, var);
         } else {
-            bail!("can't unset {key:?} (proton, env.KEY)");
+            bail!("can't unset {key:?} (proton, env.<key>)");
         }
     }
     config.prefixes.retain(|_, p| !p.is_empty());

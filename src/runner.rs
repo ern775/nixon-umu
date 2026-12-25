@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
@@ -30,7 +31,12 @@ pub fn run(
     }
 
     prefix::ensure_dir(prefix)?;
-    let status = cmd.status().context("failed to run umu-run")?;
+    let status = match cmd.status() {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            bail!("umu-run not found, install umu-launcher and make sure it's in PATH")
+        }
+        status => status.context("failed to run umu-run")?,
+    };
     if !status.success() {
         bail!("umu-run exited with {status}");
     }

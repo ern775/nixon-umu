@@ -1,7 +1,7 @@
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use clap_complete::CompletionCandidate;
 use inquire::{InquireError, Select};
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,10 @@ use crate::env::{self, EnvMap, Origin};
 use crate::options::{self, OptionMap, Selection};
 use crate::setting::{self, Setting};
 use crate::{prefix, proton, runner, umu};
+
+pub const NONE: &str = "no shortcuts yet
+  add one:     nixon-umu shortcut add name=<name> exe=<path-to-exe>
+  or run once: nixon-umu <path-to-exe>";
 
 #[derive(Serialize, Deserialize)]
 pub struct Shortcut {
@@ -63,16 +67,29 @@ fn find<'a>(config: &'a Config, name: &str) -> Option<&'a Shortcut> {
         .find(|s| s.name.eq_ignore_ascii_case(name))
 }
 
+fn unknown(config: &Config, name: &str) -> anyhow::Error {
+    if config.shortcuts.is_empty() {
+        anyhow!(NONE)
+    } else {
+        anyhow!("unknown shortcut {name:?}, see `nixon-umu shortcut list`")
+    }
+}
+
+fn position(config: &Config, name: &str) -> Result<usize> {
+    config
+        .shortcuts
+        .iter()
+        .position(|s| s.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| unknown(config, name))
+}
+
 fn get<'a>(config: &'a Config, name: &str) -> Result<&'a Shortcut> {
-    find(config, name).with_context(|| format!("unknown shortcut {name:?}"))
+    find(config, name).ok_or_else(|| unknown(config, name))
 }
 
 fn get_mut<'a>(config: &'a mut Config, name: &str) -> Result<&'a mut Shortcut> {
-    config
-        .shortcuts
-        .iter_mut()
-        .find(|s| s.name.eq_ignore_ascii_case(name))
-        .with_context(|| format!("unknown shortcut {name:?}"))
+    let i = position(config, name)?;
+    Ok(&mut config.shortcuts[i])
 }
 
 fn canonical(exe: &Path) -> Result<PathBuf> {
@@ -136,9 +153,7 @@ pub fn quick_run(
                 prefix_name = Some(value);
             }
             "proton" => {
-                if !proton::list()?.contains(&value) {
-                    bail!("unknown proton {value:?}");
-                }
+                proton::check_installed(&value)?;
                 proton_name = Some(value);
             }
             _ => bail!("unknown key {key:?} (prefix, proton)"),
@@ -173,8 +188,7 @@ pub fn quick_run(
 
 pub fn pick(config: &Config) -> Result<()> {
     if config.shortcuts.is_empty() {
-        println!("no shortcuts yet, add one with `nixon shortcut add`");
-        return Ok(());
+        bail!(NONE);
     }
     let items = config
         .shortcuts
@@ -237,7 +251,7 @@ fn assign(shortcut: &mut Shortcut, Setting { key, value }: Setting) -> Result<()
         "args" => shortcut.args = shlex::split(&value).context("unbalanced quotes in args")?,
         _ => {
             let Some(var) = key.strip_prefix("env.") else {
-                bail!("unknown key {key:?} (exe, prefix, game-id, args, env.KEY)");
+                bail!("unknown key {key:?} (exe, prefix, game-id, args, env.<key>)");
             };
             env::check(var, &value)?;
             shortcut.env.insert(var.to_owned(), value);
@@ -256,7 +270,7 @@ pub fn add(
         bail!("shortcut {name:?} already exists");
     }
     if !settings.iter().any(|s| s.key == "exe") {
-        bail!("missing exe=PATH");
+        bail!("missing exe=<path-to-exe>");
     }
     let message = format!("added shortcut {name:?}");
     let mut shortcut = Shortcut {
@@ -300,7 +314,7 @@ pub fn unset(config: &mut Config, name: &str, keys: Vec<String>) -> Result<()> {
         } else if let Some(var) = key.strip_prefix("env.") {
             env::unset(&mut shortcut.env, var);
         } else {
-            bail!("can't unset {key:?} (args, env.KEY)");
+            bail!("can't unset {key:?} (args, env.<key>)");
         }
     }
     config.save_with(updated(name))
@@ -337,11 +351,7 @@ pub fn rename(config: &mut Config, name: &str, new_name: &str) -> Result<()> {
 }
 
 pub fn remove(config: &mut Config, name: &str) -> Result<()> {
-    let i = config
-        .shortcuts
-        .iter()
-        .position(|s| s.name.eq_ignore_ascii_case(name))
-        .with_context(|| format!("unknown shortcut {name:?}"))?;
+    let i = position(config, name)?;
     config.shortcuts.remove(i);
     config.save_with(format!("removed shortcut {name:?}"))
 }
@@ -353,7 +363,12 @@ fn fetch_game_id(
 ) -> Result<Option<String>> {
     let proton = prefix::proton(config, &shortcut.prefix).unwrap_or(proton::DEFAULT);
     let query = query.unwrap_or_else(|| shortcut.name.clone());
-    umu::pick(proton, &query)
+    let Some(proton) = proton::installed(proton)? else {
+        bail!(
+            "{proton} isn't downloaded yet, run a game once, then `nixon-umu shortcut game-id add <name>`"
+        );
+    };
+    umu::pick(&proton, &query)
 }
 
 pub fn game_id_update(config: &mut Config, name: &str, query: Option<String>) -> Result<()> {

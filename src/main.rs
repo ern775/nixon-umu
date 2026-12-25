@@ -7,6 +7,7 @@ mod prefix;
 mod proton;
 mod runner;
 mod setting;
+mod setup;
 mod shortcut;
 mod umu;
 
@@ -35,6 +36,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    #[command(about = "Choose where prefixes are stored")]
+    Setup {
+        #[arg(value_hint = ValueHint::DirPath)]
+        path: Option<PathBuf>,
+    },
     /// Run a shortcut
     Run {
         #[arg(add = ArgValueCandidates::new(shortcut::names))]
@@ -283,7 +289,7 @@ fn take_name(settings: &mut Vec<Setting>) -> Result<String> {
     *settings = rest;
     match (names.pop(), names.is_empty()) {
         (Some(name), true) => Ok(name.value),
-        (None, _) => bail!("missing name=NAME"),
+        (None, _) => bail!("missing name=<name>"),
         _ => bail!("name= was given more than once"),
     }
 }
@@ -291,7 +297,23 @@ fn take_name(settings: &mut Vec<Setting>) -> Result<String> {
 fn run(command: Option<Cmd>) -> Result<()> {
     let mut config = Config::load()?;
 
+    let first_use = match &command {
+        None => true,
+        Some(Cmd::Exec { exe, dry_run, .. }) => {
+            !dry_run && config::paths::expand_home(exe)?.exists()
+        }
+        Some(Cmd::Shortcut(ShortcutCmd::Add { .. }) | Cmd::Prefix(PrefixCmd::Add { .. })) => true,
+        _ => false,
+    };
+    if first_use && setup::needed(&config)? {
+        setup::run(&mut config, None)?;
+        if command.is_none() {
+            return Ok(());
+        }
+    }
+
     match command {
+        Some(Cmd::Setup { path }) => setup::run(&mut config, path),
         None => {
             if io::stdin().is_terminal() && io::stdout().is_terminal() {
                 shortcut::pick(&config)
@@ -319,8 +341,12 @@ fn run(command: Option<Cmd>) -> Result<()> {
             }
             ShortcutCmd::Set { name, settings } => shortcut::set(&mut config, &name, settings),
             ShortcutCmd::Unset { name, keys } => shortcut::unset(&mut config, &name, keys),
-            ShortcutCmd::Use { name, options } => shortcut::use_options(&mut config, &name, options),
-            ShortcutCmd::Drop { name, options } => shortcut::drop_options(&mut config, &name, options),
+            ShortcutCmd::Use { name, options } => {
+                shortcut::use_options(&mut config, &name, options)
+            }
+            ShortcutCmd::Drop { name, options } => {
+                shortcut::drop_options(&mut config, &name, options)
+            }
             ShortcutCmd::Show { name } => shortcut::show(&config, &name),
             ShortcutCmd::Rename { name, new_name } => {
                 check_name(&new_name)?;
@@ -336,6 +362,9 @@ fn run(command: Option<Cmd>) -> Result<()> {
             },
             ShortcutCmd::List => {
                 shortcut::list(&config);
+                if config.shortcuts.is_empty() {
+                    eprintln!("{}", shortcut::NONE);
+                }
                 Ok(())
             }
         },
@@ -359,7 +388,11 @@ fn run(command: Option<Cmd>) -> Result<()> {
                 prefix::set_dir(&mut config, path)
             }
             PrefixCmd::List => {
-                for name in prefix::list(&config)? {
+                let names = prefix::list(&config)?;
+                if names.is_empty() {
+                    eprintln!("{}", prefix::NONE);
+                }
+                for name in names {
                     println!("{name}");
                 }
                 Ok(())
@@ -373,7 +406,11 @@ fn run(command: Option<Cmd>) -> Result<()> {
             proton::set_default(&mut config, name, reset)
         }
         Some(Cmd::Proton(ProtonCmd::List)) => {
-            for name in proton::list()? {
+            let names = proton::list()?;
+            if names.is_empty() {
+                eprintln!("{}", proton::NONE);
+            }
+            for name in names {
                 println!("{name}");
             }
             Ok(())

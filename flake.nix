@@ -41,13 +41,27 @@
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
 
-          nativeBuildInputs = [ pkgs.installShellFiles ];
+          nativeBuildInputs = [
+            pkgs.installShellFiles
+            pkgs.makeWrapper
+          ];
 
           postInstall = pkgs.lib.optionalString (pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
             installShellCompletion --cmd ${pname} \
               --bash <(COMPLETE=bash $out/bin/${pname}) \
               --fish <(COMPLETE=fish $out/bin/${pname}) \
               --zsh <(COMPLETE=zsh $out/bin/${pname})
+          '';
+
+          postFixup = ''
+            wrapProgram $out/bin/${pname} \
+              --suffix PATH : ${
+                pkgs.lib.makeBinPath [
+                  pkgs.umu-launcher
+                  pkgs.mangohud
+                ]
+              } \
+              --suffix XDG_DATA_DIRS : ${pkgs.mangohud}/share
           '';
 
           meta.mainProgram = pname;

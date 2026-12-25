@@ -27,7 +27,7 @@ impl FromStr for Setting {
                 key: key.to_owned(),
                 value: value.to_owned(),
             }),
-            _ => bail!("expected KEY=VALUE, got {s:?}"),
+            _ => bail!("expected <key>=<value>, got {s:?}"),
         }
     }
 }

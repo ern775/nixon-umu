@@ -8,6 +8,9 @@ use crate::config::{Config, paths};
 
 pub const DEFAULT: &str = "GE-Proton";
 
+pub const NONE: &str =
+    "no protons downloaded yet, run an exe to get GE-Proton: nixon-umu <path-to-exe>";
+
 const ENV_PREFIXES: &[&str] = &[
     "PROTON_",
     "WINE_",
@@ -26,6 +29,37 @@ pub fn list() -> Result<Vec<String>> {
     paths::subdirs(&paths::protons_dir()?)
 }
 
+pub fn check_installed(name: &str) -> Result<()> {
+    let names = list()?;
+    if names.iter().any(|n| n == name) {
+        return Ok(());
+    }
+    if names.is_empty() {
+        bail!(NONE);
+    }
+    bail!("unknown proton {name:?}, see `nixon-umu proton list`");
+}
+
+fn version(name: &str) -> Vec<u32> {
+    name.split(|c: char| !c.is_ascii_digit())
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+pub fn installed(name: &str) -> Result<Option<String>> {
+    let names = list()?;
+    if names.iter().any(|n| n == name) {
+        return Ok(Some(name.to_owned()));
+    }
+    if name != DEFAULT {
+        return Ok(None);
+    }
+    Ok(names
+        .into_iter()
+        .filter(|n| n.starts_with(DEFAULT))
+        .max_by_key(|n| version(n)))
+}
+
 pub fn names() -> Vec<CompletionCandidate> {
     list()
         .unwrap_or_default()
@@ -37,9 +71,7 @@ pub fn names() -> Vec<CompletionCandidate> {
 pub fn set_default(config: &mut Config, name: Option<String>, reset: bool) -> Result<()> {
     let value = match (name, reset) {
         (Some(name), _) => {
-            if !list()?.contains(&name) {
-                bail!("unknown proton {name:?}");
-            }
+            check_installed(&name)?;
             Some(name)
         }
         (None, true) => None,
@@ -63,9 +95,11 @@ fn is_env_name(token: &str) -> bool {
 }
 
 pub fn env_names(name: &str) -> BTreeSet<String> {
-    let script = paths::protons_dir()
+    let script = installed(name)
         .ok()
-        .and_then(|dir| fs::read(dir.join(name).join("proton")).ok())
+        .flatten()
+        .zip(paths::protons_dir().ok())
+        .and_then(|(name, dir)| fs::read(dir.join(name).join("proton")).ok())
         .unwrap_or_default();
     String::from_utf8_lossy(&script)
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
